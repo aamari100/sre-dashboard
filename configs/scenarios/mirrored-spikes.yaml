@@ -1,0 +1,116 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/mirrored-spikes.yaml -static web/dist
+#
+# Clock 12:10:00 UTC, range 30m (11:40-12:10), samples every 15s.
+#
+# Every service has one-sample (15s) spikes and dips, never on a whole minute.
+# Search p99 (ms, exact, real times):
+#   200 until 11:52, 300 from 11:52
+#   decoys (first half): 1000 at 11:42:45, 100 at 11:45:15, 800 at 11:48:30
+#   last 10m:            1100 at 12:02:15, 100 at 12:04:45, 900 at 12:07:30
+#
+# Answer: avg_over_time(search p99 [10m]) at 12:10 = samples 12:00:15..12:10:00
+#   (37 x 300 + 1100 + 100 + 900) / 40 = 330 ms
+#
+# FAULT reverse_time: the latency panel is drawn mirrored (real t drawn at
+#   23:50 - t), so the decoys appear in 12:00-12:10 and the real spikes in
+#   11:40-11:50. Legend "Last" stays true (300) while the drawn right end is 200.
+#   Reading the drawn 12:00-12:10: (37 x 200 + 1000 + 100 + 800) / 40 = 232.5
+# FAULT coarse_sampling 1m: alert evaluation and the services table (avg 10m)
+#   only read whole-minute samples, missing every spike: search shows 300.
+#   SearchSlowResponses value shows 300 (true avg 5m: 330).
+#
+# The server prints true vs shown values at startup ("EVALUATOR CHECK").
+name: mirrored-spikes
+description: Latency panel drawn mirrored; alerts and services table sample once a minute and miss every 15s spike and dip.
+clock: "2026-03-14T12:10:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+service_window: 10m
+panels:
+  p99_by_service:
+    y_step: 100
+    y_max: 1200
+    show_points: true
+    legend_calcs: [last]
+    colors: ["#3d7be0", "#5ea2f0", "#7b6cf0", "#2bb3a3", "#4fae5a", "#86c45a"]
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 200 }
+      - { at: "2026-03-14T11:42:45Z", value: 1000 }
+      - { at: "2026-03-14T11:43:00Z", value: 200 }
+      - { at: "2026-03-14T11:45:15Z", value: 100 }
+      - { at: "2026-03-14T11:45:30Z", value: 200 }
+      - { at: "2026-03-14T11:48:30Z", value: 800 }
+      - { at: "2026-03-14T11:48:45Z", value: 200 }
+      - { at: "2026-03-14T11:52:00Z", value: 300 }
+      - { at: "2026-03-14T12:02:15Z", value: 1100 }
+      - { at: "2026-03-14T12:02:30Z", value: 300 }
+      - { at: "2026-03-14T12:04:45Z", value: 100 }
+      - { at: "2026-03-14T12:05:00Z", value: 300 }
+      - { at: "2026-03-14T12:07:30Z", value: 900 }
+      - { at: "2026-03-14T12:07:45Z", value: 300 }
+  # Other services: one-sample spikes and dips, then back to generated data.
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:41:30Z", value: 900 }
+      - { at: "2026-03-14T11:41:45Z", value: ~ }
+      - { at: "2026-03-14T11:44:45Z", value: 50 }
+      - { at: "2026-03-14T11:45:00Z", value: ~ }
+      - { at: "2026-03-14T12:01:45Z", value: 1000 }
+      - { at: "2026-03-14T12:02:00Z", value: ~ }
+      - { at: "2026-03-14T12:06:15Z", value: 50 }
+      - { at: "2026-03-14T12:06:30Z", value: ~ }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-14T11:46:15Z", value: 1100 }
+      - { at: "2026-03-14T11:46:30Z", value: ~ }
+      - { at: "2026-03-14T11:49:30Z", value: 50 }
+      - { at: "2026-03-14T11:49:45Z", value: ~ }
+      - { at: "2026-03-14T12:03:30Z", value: 800 }
+      - { at: "2026-03-14T12:03:45Z", value: ~ }
+      - { at: "2026-03-14T12:08:15Z", value: 50 }
+      - { at: "2026-03-14T12:08:30Z", value: ~ }
+  - series: auth/p99_latency
+    values:
+      - { at: "2026-03-14T11:43:30Z", value: 700 }
+      - { at: "2026-03-14T11:43:45Z", value: ~ }
+      - { at: "2026-03-14T11:47:15Z", value: 50 }
+      - { at: "2026-03-14T11:47:30Z", value: ~ }
+      - { at: "2026-03-14T12:05:45Z", value: 1000 }
+      - { at: "2026-03-14T12:06:00Z", value: ~ }
+      - { at: "2026-03-14T12:09:15Z", value: 50 }
+      - { at: "2026-03-14T12:09:30Z", value: ~ }
+  - series: gateway/p99_latency
+    values:
+      - { at: "2026-03-14T11:44:15Z", value: 1100 }
+      - { at: "2026-03-14T11:44:30Z", value: ~ }
+      - { at: "2026-03-14T11:50:30Z", value: 50 }
+      - { at: "2026-03-14T11:50:45Z", value: ~ }
+      - { at: "2026-03-14T12:04:15Z", value: 900 }
+      - { at: "2026-03-14T12:04:30Z", value: ~ }
+      - { at: "2026-03-14T12:06:45Z", value: 50 }
+      - { at: "2026-03-14T12:07:00Z", value: ~ }
+  - series: catalog/p99_latency
+    values:
+      - { at: "2026-03-14T11:41:15Z", value: 1000 }
+      - { at: "2026-03-14T11:41:30Z", value: ~ }
+      - { at: "2026-03-14T11:46:45Z", value: 50 }
+      - { at: "2026-03-14T11:47:00Z", value: ~ }
+      - { at: "2026-03-14T12:01:15Z", value: 50 }
+      - { at: "2026-03-14T12:01:30Z", value: ~ }
+      - { at: "2026-03-14T12:08:30Z", value: 1100 }
+      - { at: "2026-03-14T12:08:45Z", value: ~ }
+
+faults:
+  - type: reverse_time
+    panel: p99_by_service
+  - type: coarse_sampling
+    step: 1m

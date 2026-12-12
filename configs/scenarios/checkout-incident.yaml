@@ -1,0 +1,22 @@
+# Reference scenario with no faults: everything on screen is consistent.
+#
+# Run: go run ./cmd/sredash -scenario configs/scenarios/checkout-incident.yaml
+#
+# At the frozen clock (12:00 UTC), with the default 1h range:
+#   - checkout error rate jumps to exactly 3% at 11:36 and holds.
+#     CheckoutHighErrorRate (> 2%, for 5m) is Pending 11:36-11:41, then Firing.
+#   - payments p99 jumps to exactly 900 ms at 11:57.
+#     PaymentsSlowResponses (> 800 ms, for 5m) is correctly still Pending:
+#     only 3 minutes have passed.
+name: checkout-incident
+description: Checkout errors firing, payments latency pending. No faults.
+
+clock: "2026-03-14T12:00:00Z"
+
+points:
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:57:00Z", value: 900 }

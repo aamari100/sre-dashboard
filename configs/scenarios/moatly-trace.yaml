@@ -1,0 +1,70 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-trace.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=30m   (single image)
+#
+# Trace waterfall for one slow POST /checkout. Durations are labeled; start
+# offsets are only visible from bar position on the ms ruler.
+#
+# Fan-out after the cart: inventory 112-300, promo 114-200, pricing 118-310.
+# Pricing = pricing-db SELECT (124-244) then fx GetRates (249-305), +5ms.
+# Payment starts 5ms after the fan-out's last finisher (pricing, 310 -> 315).
+#
+# Question: if pricing-db SELECT returned instantly, how many ms sooner
+# would the checkout finish?
+#   fx moves to 129-185, pricing ends 190; fan-out now ends with inventory
+#   at 300; payment starts 305 instead of 315 -> 10ms sooner.
+# Answer: 10.
+# Wrong paths: 120 (subtract the span), 4 (192 - 188 from labels, assuming
+#   equal starts), 0 (inventory assumed the bottleneck), anything using the
+#   async audit span (runs past the root's end).
+name: moatly-trace
+description: A slow checkout trace in a Tempo-style waterfall; critical-path question.
+title: Checkout · traces
+clock: "2026-11-12T15:20:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+hide_sidebar: true
+variables:
+  - { name: datasource, value: tempo-us-east-1 }
+  - { name: service, value: frontend }
+  - { name: route, value: POST /checkout }
+
+custom_panels:
+  - id: checkout_p99
+    row: Latency
+    title: POST /checkout latency · p50 / p99
+    unit: ms
+    y_max: 500
+    y_step: 100
+    legend_calcs: [none]
+    lines:
+      - { name: p99, color: "#ff9830", jitter: 6, points: [{ at: "2026-11-12T14:00:00Z", value: 180 }, { at: "2026-11-12T15:08:00Z", value: 410 }] }
+      - { name: p50, color: "#5794f2", jitter: 3, points: [{ at: "2026-11-12T14:00:00Z", value: 90 }, { at: "2026-11-12T15:08:00Z", value: 140 }] }
+
+trace:
+  title: "frontend: POST /checkout"
+  trace_id: 7f3a9c2e41b8d605
+  start: "2026-11-12 15:14:07.312"
+  spans:
+    - { id: root,    parent: "",      service: frontend,      op: "POST /checkout",     start: 0,   dur: 420 }
+    - { id: auth,    parent: root,    service: auth-svc,      op: Verify,               start: 4,   dur: 28 }
+    - { id: cart,    parent: root,    service: cart-svc,      op: GetCart,              start: 36,  dur: 72 }
+    - { id: redis,   parent: cart,    service: redis,         op: GET cart:*,           start: 40,  dur: 14 }
+    - { id: inv,     parent: root,    service: inventory-svc, op: Reserve,              start: 112, dur: 188 }
+    - { id: pg,      parent: inv,     service: postgres,      op: UPDATE stock,         start: 120, dur: 172 }
+    - { id: promo,   parent: root,    service: promo-svc,     op: Check,                start: 114, dur: 86 }
+    - { id: price,   parent: root,    service: pricing-svc,   op: Quote,                start: 118, dur: 192 }
+    - { id: pdb,     parent: price,   service: pricing-db,    op: SELECT,               start: 124, dur: 120 }
+    - { id: fx,      parent: price,   service: fx-svc,        op: GetRates,             start: 249, dur: 56 }
+    - { id: pay,     parent: root,    service: payment-svc,   op: Charge,               start: 315, dur: 98 }
+    - { id: gw,      parent: pay,     service: stripe-gw,     op: POST /v1/charges,     start: 322, dur: 84 }
+    - { id: audit,   parent: root,    service: audit-svc,     op: Publish,              start: 320, dur: 190 }

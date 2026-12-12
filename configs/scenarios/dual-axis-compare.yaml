@@ -1,0 +1,129 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/dual-axis-compare.yaml -static web/dist
+#
+# Clock 12:10:00 UTC, range 30m (11:40-12:10), samples every 15s. No faults:
+# the trap is reading two standard Grafana features.
+#
+# "p99 latency vs. 1d ago" panel, search, payments and checkout:
+#   <service>           today, solid, LEFT axis 0-1,000 ms (gridlines every 100)
+#   <service> (1d ago)  same query with offset 1d, dashed, RIGHT axis 0-2,500 ms
+#                    (ticks every 500, tinted in the overlay's color, aligned
+#                    with the left gridlines at 200, 400, ... so 1 left
+#                    gridline step = 250 ms on the right)
+#
+# Search in (12:00, 12:10] (40 samples):
+#   today        700 ms (left axis); spikes to 800 at 12:01:15, 12:04:45,
+#                12:08:30; 900 at 12:03:15; dip to 400 at 12:07:30
+#   1d ago       750 ms (right axis, drawn at the left axis's 300 line);
+#                dips to 500 at 12:02:30, 12:06:15; spikes to 1500 at 12:03:15
+#                and 1250 at 12:09:15
+#   Today is higher than yesterday at 5 samples: 12:01:15, 12:02:30, 12:04:45,
+#   12:06:15, 12:08:30 (12:03:15 doesn't count: 900 < 1500).
+#   Reading the overlay against the left axis: higher at all 40.
+# Decoy outside the window: today spikes to 800 at 11:59:30.
+# Payments and checkout (today and 1d ago) have their own spikes and dips;
+# checkout 1d ago is 1,750 from 12:01, drawn at 700 on top of search today.
+name: dual-axis-compare
+description: Search p99 today vs. 1d ago; the comparison overlay is on a right axis with a different scale.
+clock: "2026-03-14T12:10:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+panels:
+  p99_by_service:
+    title: p99 latency vs. 1d ago
+    only_series: [search, payments, checkout]
+    compare:
+      - { series: search/p99_latency, offset: 24h, name: "search (1d ago)", axis: right, dashed: true }
+      - { series: payments/p99_latency, offset: 24h, name: "payments (1d ago)", axis: right, dashed: true }
+      - { series: checkout/p99_latency, offset: 24h, name: "checkout (1d ago)", axis: right, dashed: true }
+    y_max: 1000
+    y_step: 100
+    right_y_max: 2500
+    right_y_step: 500
+    show_points: true
+    legend_calcs: [none]
+    # today: search, payments, checkout; then the 1d-ago overlays in lighter tints
+    colors: ["#3d7be0", "#7b6cf0", "#2bb3a3", "#8ab8ff", "#b3a8ff", "#7fd8cc"]
+
+points:
+  # One list in time order: yesterday (seen through the 1d offset), then today.
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 500 }
+      - { at: "2026-03-13T11:47:30Z", value: 2000 }
+      - { at: "2026-03-13T11:47:45Z", value: 500 }
+      - { at: "2026-03-13T11:56:00Z", value: 750 }
+      - { at: "2026-03-13T12:02:30Z", value: 500 }    # dip: today higher
+      - { at: "2026-03-13T12:02:45Z", value: 750 }
+      - { at: "2026-03-13T12:03:15Z", value: 1500 }   # spike, same sample as today's 900
+      - { at: "2026-03-13T12:03:30Z", value: 750 }
+      - { at: "2026-03-13T12:06:15Z", value: 500 }    # dip: today higher
+      - { at: "2026-03-13T12:06:30Z", value: 750 }
+      - { at: "2026-03-13T12:09:15Z", value: 1250 }
+      - { at: "2026-03-13T12:09:30Z", value: 750 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 250 }
+      - { at: "2026-03-14T11:44:15Z", value: 600 }
+      - { at: "2026-03-14T11:44:30Z", value: 250 }
+      - { at: "2026-03-14T11:51:45Z", value: 100 }
+      - { at: "2026-03-14T11:52:00Z", value: 250 }
+      - { at: "2026-03-14T11:58:00Z", value: 700 }
+      - { at: "2026-03-14T11:59:30Z", value: 800 }    # outside the window
+      - { at: "2026-03-14T11:59:45Z", value: 700 }
+      - { at: "2026-03-14T12:01:15Z", value: 800 }    # today higher
+      - { at: "2026-03-14T12:01:30Z", value: 700 }
+      - { at: "2026-03-14T12:03:15Z", value: 900 }    # still lower than yesterday's 1500
+      - { at: "2026-03-14T12:03:30Z", value: 700 }
+      - { at: "2026-03-14T12:04:45Z", value: 800 }    # today higher
+      - { at: "2026-03-14T12:05:00Z", value: 700 }
+      - { at: "2026-03-14T12:07:30Z", value: 400 }
+      - { at: "2026-03-14T12:07:45Z", value: 700 }
+      - { at: "2026-03-14T12:08:30Z", value: 800 }    # today higher
+      - { at: "2026-03-14T12:08:45Z", value: 700 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 750 }
+      - { at: "2026-03-13T11:42:15Z", value: 2250 }
+      - { at: "2026-03-13T11:42:30Z", value: 750 }
+      - { at: "2026-03-13T11:59:00Z", value: 1250 }
+      - { at: "2026-03-13T12:05:00Z", value: 2000 }
+      - { at: "2026-03-13T12:05:15Z", value: 1250 }
+      - { at: "2026-03-13T12:09:00Z", value: 250 }
+      - { at: "2026-03-13T12:09:15Z", value: 1250 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 300 }
+      - { at: "2026-03-14T11:46:30Z", value: 850 }
+      - { at: "2026-03-14T11:46:45Z", value: 300 }
+      - { at: "2026-03-14T11:53:15Z", value: 150 }
+      - { at: "2026-03-14T11:53:30Z", value: 300 }
+      - { at: "2026-03-14T12:00:00Z", value: 450 }
+      - { at: "2026-03-14T12:05:00Z", value: 300 }
+      - { at: "2026-03-14T12:05:15Z", value: 450 }
+      - { at: "2026-03-14T12:09:30Z", value: 950 }
+      - { at: "2026-03-14T12:09:45Z", value: 450 }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 1250 }
+      - { at: "2026-03-13T11:45:45Z", value: 500 }
+      - { at: "2026-03-13T11:46:00Z", value: 1250 }
+      - { at: "2026-03-13T11:54:30Z", value: 2500 }
+      - { at: "2026-03-13T11:54:45Z", value: 1250 }
+      - { at: "2026-03-13T12:01:00Z", value: 1750 }
+      - { at: "2026-03-13T12:04:45Z", value: 750 }
+      - { at: "2026-03-13T12:05:00Z", value: 1750 }
+      - { at: "2026-03-13T12:07:15Z", value: 2250 }
+      - { at: "2026-03-13T12:07:30Z", value: 1750 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 400 }
+      - { at: "2026-03-14T11:49:45Z", value: 1000 }
+      - { at: "2026-03-14T11:50:00Z", value: 400 }
+      - { at: "2026-03-14T11:57:30Z", value: 200 }
+      - { at: "2026-03-14T11:57:45Z", value: 400 }
+      - { at: "2026-03-14T12:03:15Z", value: 850 }
+      - { at: "2026-03-14T12:03:30Z", value: 400 }
+      - { at: "2026-03-14T12:06:30Z", value: 550 }

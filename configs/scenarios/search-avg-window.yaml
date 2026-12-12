@@ -1,0 +1,42 @@
+# One planted fault: SearchSlowResponses is reported Firing (active since
+# 11:50) when its rule says it must still be Pending.
+#
+# View with ?range=15m so 11:50 sits on a gridline.
+#
+# Rule: avg(search p99 over 5m) > 600 ms, for 10m. Evaluated every 1m on
+# 15s samples (20 per window).
+#   - search p99 steps from ~200 ms to exactly 700 ms at 11:50.
+#   - The 5m average first exceeds 600 at the 11:54 evaluation (17 of 20
+#     samples at 700 ms; at 11:53 only 13 are). Pending from 11:54.
+#   - Firing would start at 11:54 + 10m = 12:04. At 12:00 it is Pending.
+#   - The naive reading (crossed at 11:50, 10m elapsed at 12:00) agrees with
+#     the faulty "Firing since 11:50".
+#
+# Decoys, both correct:
+#   - CheckoutHighErrorRate: last > 2% for 5m, at 3% since 11:36 -> Firing.
+#   - PaymentsSlowResponses: last > 800 ms for 5m, 900 ms since 11:57 -> Pending.
+#
+# hide_bands removes the Pending/Firing shading that would show the true
+# 11:54 start. Leave the state timeline out of screenshots for the same reason.
+name: search-avg-window
+description: SearchSlowResponses reported Firing although its 5m-average condition has only held for 6 of 10 minutes.
+
+clock: "2026-03-14T12:00:00Z"
+hide_bands: true
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:50:00Z", value: 700 }
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:57:00Z", value: 900 }
+
+faults:
+  - type: alert_state_override
+    alert: SearchSlowResponses
+    state: Firing
+    active_since: "2026-03-14T11:50:00Z"

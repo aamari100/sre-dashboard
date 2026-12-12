@@ -1,0 +1,142 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-netio.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=30m   (single image)
+#
+# Network I/O by edge-proxy pod, today vs the same time yesterday, Grafana
+# node-exporter style: receive above zero, transmit below via a series
+# override "Transform: Negative Y" on names matching / tx$/. Line styles:
+#   rx today solid · tx today dotted · rx (1d ago) dashed · tx (1d ago) dash-dot
+# The override regex misses "tx (1d ago)" (the name doesn't end in "tx"), so
+# yesterday's transmit lines are drawn ABOVE zero among the receive lines.
+# Tells: the title says receive (+) / transmit (-); the legend swatches show
+# dash-dot = tx (1d ago); nothing from yesterday appears below zero.
+#
+# Peaks (MB/s, before ±5 jitter):
+#   pod   rx today  rx 1d ago  tx 1d ago (drawn +)  tx today (drawn -)
+#   2kq     160       120          200                 170
+#   c4m     310       240          360                 140
+#   h7p     280       150          300                 185
+#   r2t     185        90          120                 260
+#
+# Draft question: compared with the same time yesterday, which pod's peak
+# receive rate rose the most?
+# Answer: h7p (+130).  Others: r2t +95, c4m +70, 2kq +40.
+# Wrong paths:
+#   tx (1d ago) read as yesterday's receive -> r2t (+65; others negative)
+#   tallest line above zero (c4m tx 1d ago, 360) / tallest today rx -> c4m
+name: moatly-netio
+description: Edge-proxy network I/O, today vs 1d ago; transmit plotted below zero, except yesterday's transmit, which a series-override regex misses.
+title: Edge · proxy network
+clock: "2026-11-12T15:20:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+hide_sidebar: true
+variables:
+  - { name: datasource, value: prometheus-us-east-1 }
+  - { name: namespace, value: edge }
+  - { name: pod, value: edge-proxy-6f8d-.* }
+  - { name: compare, value: 1d }
+
+custom_panels:
+  - id: netio
+    row: edge-proxy
+    title: Network I/O by pod · today vs 1d ago · receive (+) / transmit (−)
+    unit: MBps
+    y_max: 400
+    y_min: -300
+    y_step: 50
+    legend_calcs: [none]
+    lines:
+      # 2kq
+      - name: 2kq rx
+        color: "#73bf69"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 62 }, { at: "2026-11-12T15:01:00Z", value: 118 }, { at: "2026-11-12T15:02:15Z", value: 160 }, { at: "2026-11-12T15:05:30Z", value: 104 }, { at: "2026-11-12T15:07:00Z", value: 66 }]
+      - name: 2kq tx
+        color: "#73bf69"
+        dash: "1.5 3"
+        negative_y: true
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 84 }, { at: "2026-11-12T15:01:30Z", value: 170 }, { at: "2026-11-12T15:06:00Z", value: 88 }]
+      - name: 2kq rx (1d ago)
+        color: "#73bf69"
+        dash: "6 4"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 58 }, { at: "2026-11-12T14:57:00Z", value: 120 }, { at: "2026-11-12T15:00:30Z", value: 61 }]
+      - name: 2kq tx (1d ago)
+        color: "#73bf69"
+        dash: "8 3 1.5 3"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 80 }, { at: "2026-11-12T14:56:30Z", value: 200 }, { at: "2026-11-12T15:00:00Z", value: 83 }]
+      # c4m
+      - name: c4m rx
+        color: "#ff9830"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 70 }, { at: "2026-11-12T14:55:45Z", value: 225 }, { at: "2026-11-12T14:56:30Z", value: 310 }, { at: "2026-11-12T14:59:15Z", value: 262 }, { at: "2026-11-12T15:03:00Z", value: 78 }]
+      - name: c4m tx
+        color: "#ff9830"
+        dash: "1.5 3"
+        negative_y: true
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 92 }, { at: "2026-11-12T14:56:00Z", value: 140 }, { at: "2026-11-12T15:02:30Z", value: 95 }]
+      - name: c4m rx (1d ago)
+        color: "#ff9830"
+        dash: "6 4"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 66 }, { at: "2026-11-12T15:04:00Z", value: 240 }, { at: "2026-11-12T15:08:30Z", value: 71 }]
+      - name: c4m tx (1d ago)
+        color: "#ff9830"
+        dash: "8 3 1.5 3"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 88 }, { at: "2026-11-12T15:03:30Z", value: 360 }, { at: "2026-11-12T15:08:00Z", value: 90 }]
+      # h7p
+      - name: h7p rx
+        color: "#b877d9"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 64 }, { at: "2026-11-12T15:09:00Z", value: 280 }, { at: "2026-11-12T15:11:30Z", value: 214 }, { at: "2026-11-12T15:14:00Z", value: 69 }]
+      - name: h7p tx
+        color: "#b877d9"
+        dash: "1.5 3"
+        negative_y: true
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 79 }, { at: "2026-11-12T15:09:30Z", value: 185 }, { at: "2026-11-12T15:13:30Z", value: 82 }]
+      - name: h7p rx (1d ago)
+        color: "#b877d9"
+        dash: "6 4"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 60 }, { at: "2026-11-12T15:10:00Z", value: 150 }, { at: "2026-11-12T15:13:00Z", value: 63 }]
+      - name: h7p tx (1d ago)
+        color: "#b877d9"
+        dash: "8 3 1.5 3"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 77 }, { at: "2026-11-12T15:10:30Z", value: 300 }, { at: "2026-11-12T15:13:30Z", value: 80 }]
+      # r2t
+      - name: r2t rx
+        color: "#f2cc0c"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 52 }, { at: "2026-11-12T14:51:30Z", value: 185 }, { at: "2026-11-12T14:54:00Z", value: 140 }, { at: "2026-11-12T14:55:30Z", value: 55 }]
+      - name: r2t tx
+        color: "#f2cc0c"
+        dash: "1.5 3"
+        negative_y: true
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 76 }, { at: "2026-11-12T14:51:00Z", value: 260 }, { at: "2026-11-12T14:55:00Z", value: 80 }]
+      - name: r2t rx (1d ago)
+        color: "#f2cc0c"
+        dash: "6 4"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 50 }, { at: "2026-11-12T14:52:00Z", value: 90 }, { at: "2026-11-12T14:56:00Z", value: 53 }]
+      - name: r2t tx (1d ago)
+        color: "#f2cc0c"
+        dash: "8 3 1.5 3"
+        jitter: 5
+        points: [{ at: "2026-11-12T14:00:00Z", value: 74 }, { at: "2026-11-12T14:52:30Z", value: 120 }, { at: "2026-11-12T14:56:30Z", value: 76 }]

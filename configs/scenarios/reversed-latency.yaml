@@ -1,0 +1,88 @@
+# Use with the four-services base config:
+#
+#   go run ./cmd/sredash -config configs/four-services.yaml -scenario configs/scenarios/reversed-latency.yaml -static web/dist
+#
+# Opens at the 6h range (06:00-12:00 UTC). Same data as stat-time-override,
+# with no stat fault: every stat card is correct.
+#
+# FAULT: the "p99 latency by service" panel draws its data mirrored in time.
+# The x-axis labels are normal and ascending, and the legend values (Last,
+# Max) are computed from the true data, so no text is wrong. Only the drawing:
+#   - payments' 900 ms plateau (truly 08:00-08:30) is drawn at 09:30-10:00
+#   - checkout's 600 ms plateau (truly 11:20-11:40) is drawn at 06:20-06:40
+#   - the lines start (06:00) at the true 12:00 values (checkout 450, payments
+#     400, matching the legend's "Last") and end (12:00) at the true 06:00 values.
+# Disagrees with: Worst p99 (Max, Last 1h) = 600 ms, Payments p99 (Last) = 400 ms,
+# legend Last/Max, and the PaymentsSlowResponses history in the state timeline
+# (Firing ~08:05-08:30).
+name: reversed-latency
+description: p99 latency by service panel drawn time-reversed under correct axis labels.
+clock: "2026-03-14T12:00:00Z"
+range: 6h
+x_step: 1h
+noise: 0
+combined_request_rate: true
+combined_latency: true
+panels:
+  rps_by_service:
+    hidden_series: [auth]
+    y_step: 200
+  p99_by_service:
+    y_step: 200
+
+points:
+  - series: auth/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 850 }
+      - { at: "2026-03-14T08:00:00Z", value: 1100 }
+      - { at: "2026-03-14T10:00:00Z", value: 800 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 500 }
+      - { at: "2026-03-14T08:30:00Z", value: 620 }
+      - { at: "2026-03-14T10:30:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: payments/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 250 }
+      - { at: "2026-03-14T09:00:00Z", value: 320 }
+      - { at: "2026-03-14T12:00:00Z", value: 200 }
+  - series: search/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 1050 }
+      - { at: "2026-03-14T08:00:00Z", value: 1300 }
+      - { at: "2026-03-14T09:30:00Z", value: 1800 }
+      - { at: "2026-03-14T10:30:00Z", value: 1000 }
+      - { at: "2026-03-14T11:00:00Z", value: 1150 }
+      - { at: "2026-03-14T11:30:00Z", value: 1400 }
+      - { at: "2026-03-14T12:00:00Z", value: 1000 }
+  - series: payments/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 320 }
+      - { at: "2026-03-14T07:57:00Z", value: 340 }
+      - { at: "2026-03-14T08:00:00Z", value: 900 }
+      - { at: "2026-03-14T08:30:00Z", value: 900 }
+      - { at: "2026-03-14T08:33:00Z", value: 350 }
+      - { at: "2026-03-14T10:00:00Z", value: 330 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 380 }
+      - { at: "2026-03-14T09:00:00Z", value: 420 }
+      - { at: "2026-03-14T11:00:00Z", value: 400 }
+      - { at: "2026-03-14T11:17:00Z", value: 420 }
+      - { at: "2026-03-14T11:20:00Z", value: 600 }
+      - { at: "2026-03-14T11:40:00Z", value: 600 }
+      - { at: "2026-03-14T11:43:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 450 }
+
+faults:
+  - type: reverse_time
+    panel: p99_by_service

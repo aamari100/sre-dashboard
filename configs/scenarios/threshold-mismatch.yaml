@@ -1,0 +1,22 @@
+# Same data as checkout-incident.yaml, with one planted fault:
+#
+#   The checkout error-rate panel draws its threshold line at 4%, so the 3%
+#   line sits below it, while the rule (and the alert table) use the real
+#   2% threshold and correctly report Firing.
+name: threshold-mismatch
+description: Checkout error-rate panel draws its threshold at 4% instead of the rule's 2%.
+
+clock: "2026-03-14T12:00:00Z"
+
+points:
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:57:00Z", value: 900 }
+
+faults:
+  - type: display_threshold_override
+    panel: checkout/error_rate
+    value: 4

@@ -1,0 +1,26 @@
+# Same data as checkout-incident.yaml, with one planted fault:
+#
+#   The alert table, status summary, "Alerts firing" stat and service table
+#   report CheckoutHighErrorRate as Normal. The evaluator says Firing, and
+#   the state timeline and the red band on the checkout error-rate panel
+#   still show it firing since 11:41.
+#
+# Decoy: PaymentsSlowResponses is above its threshold but correctly Pending
+# (3 of 5 minutes elapsed).
+name: checkout-stale-state
+description: Checkout alert reported as Normal while its data and history say Firing.
+
+clock: "2026-03-14T12:00:00Z"
+
+points:
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:57:00Z", value: 900 }
+
+faults:
+  - type: alert_state_override
+    alert: CheckoutHighErrorRate
+    state: Normal

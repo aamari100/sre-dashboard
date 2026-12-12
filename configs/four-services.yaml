@@ -1,0 +1,92 @@
+# Base config for the auth/checkout/payments/search scenarios, with custom
+# stat cards. Use with:
+#   go run ./cmd/sredash -config configs/four-services.yaml -scenario configs/scenarios/<file>.yaml -static web/dist
+environment: production
+
+server:
+  addr: ":8080"
+
+metrics:
+  seed: 11
+  resolution: 15s
+  host:
+    cpu:    { base: 44, wave: 8, noise: 3 }
+    memory: { base: 62, wave: 3, noise: 1 }
+  services:
+    - name: auth
+      request_rate: { base: 900, wave: 150, noise: 30 }
+      error_rate:   { base: 0.2, wave: 0.05, noise: 0.04 }
+      p99_latency:  { base: 160, wave: 15, noise: 10 }
+    - name: checkout
+      request_rate: { base: 500, wave: 100, noise: 20 }
+      error_rate:   { base: 0.35, wave: 0.08, noise: 0.06 }
+      p99_latency:  { base: 400, wave: 20, noise: 15 }
+    - name: payments
+      request_rate: { base: 260, wave: 50, noise: 12 }
+      error_rate:   { base: 0.15, wave: 0.04, noise: 0.03 }
+      p99_latency:  { base: 330, wave: 20, noise: 15 }
+    - name: search
+      request_rate: { base: 1200, wave: 200, noise: 40 }
+      error_rate:   { base: 0.1, wave: 0.03, noise: 0.02 }
+      p99_latency:  { base: 230, wave: 20, noise: 12 }
+
+alerting:
+  interval: 1m
+
+alerts:
+  - name: AuthHighErrorRate
+    service: auth
+    metric: error_rate
+    op: ">"
+    threshold: 2
+    for: 5m
+    severity: critical
+    summary: More than 2% of auth requests are failing.
+  - name: CheckoutSlowResponses
+    service: checkout
+    metric: p99_latency
+    op: ">"
+    threshold: 800
+    for: 5m
+    severity: warning
+    summary: Checkout p99 latency is above 800 ms.
+  - name: PaymentsSlowResponses
+    service: payments
+    metric: p99_latency
+    op: ">"
+    threshold: 800
+    for: 5m
+    severity: warning
+    summary: Payments p99 latency is above 800 ms.
+  - name: SearchLowTraffic
+    service: search
+    metric: request_rate
+    op: "<"
+    threshold: 500
+    for: 5m
+    severity: warning
+    summary: Search traffic dropped below 500 req/s.
+
+stats:
+  - id: total_traffic
+    title: Total traffic
+    metric: request_rate
+    aggregate: sum
+    reducer: last
+  - id: worst_p99
+    title: Worst p99
+    metric: p99_latency
+    aggregate: max
+    reducer: max
+    time: 1h
+  - id: peak_search
+    title: Peak search traffic
+    metric: request_rate
+    service: search
+    reducer: max
+    time: 1h
+  - id: payments_p99
+    title: Payments p99
+    metric: p99_latency
+    service: payments
+    reducer: last

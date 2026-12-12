@@ -1,0 +1,153 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/stale-cache-inspect.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=15m&view=inspect
+#   (dashboard on the left, query inspector drawer on the right)
+#
+# Story: the 12:06 refresh (request #1, 11:51-12:06) ran while the last two
+# minutes were still inside the ingestion delay, so its response has
+# preliminary values for 12:04:15-12:06:00. The 12:10 refresh (request #3)
+# was an incremental query that re-fetched from 12:04:00, and the panel
+# merged it correctly: the CHART IS TRUE. The inspector has request #1
+# selected, so its JSON is the stale decoy.
+#
+# Search p99 (ms, true): 400 base, 15s spikes/dips off the minute:
+#   12:01:15 900, 12:02:30 200, 12:03:15 700
+#   12:04:30 800, 12:05:15 1000            (request #1 JSON: 500, 400)
+#   12:05:45 400                           (request #1 JSON: 650)
+#   12:07:15 950, 12:07:45 150             (drawn over the annotation popover)
+#   12:09:15 600
+# Annotation popover pinned over 12:06:20-12:08:40, rendered under the chart
+#   (z-index bug): gridlines and the series draw over its text.
+# FAULT coarse_sampling 1m: services table (avg 10m) and alerts read only
+#   whole-minute samples: search shows 400.
+#
+# Answer: avg over (12:00, 12:10], 40 chart samples
+#   40 x 400 + 500 - 200 + 300 + 400 + 600 + 550 - 250 + 200 = 18,100
+#   18,100 / 40 = 452.5 ms
+# Wrong paths:
+#   request #1 JSON for 12:00:15-12:06:00, chart after: 436.25
+#   services table:                                      400
+name: stale-cache-inspect
+description: The query inspector shows an older request whose response has preliminary values; the chart (re-fetched incrementally) is true.
+clock: "2026-03-14T12:10:00Z"
+range: 15m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+service_window: 10m
+panels:
+  p99_by_service:
+    title: Search p99 latency
+    only_series: [search]
+    y_max: 1000
+    y_step: 100
+    show_points: true
+    legend_calcs: [last]
+    colors: ["#3d7be0"]
+    annotation:
+      at: "2026-03-14T12:06:20Z"
+      box_from: "2026-03-14T12:06:20Z"
+      box_to: "2026-03-14T12:08:40Z"
+      title: "Deploy search-api v4.12.0"
+      text:
+        - "Rolling restart, 6/6 pods"
+        - "canary: eu-east-2"
+        - "by deploy-bot"
+        - "12:06:20 UTC"
+      tags: [deploy, search]
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 400 }
+      - { at: "2026-03-14T11:44:15Z", value: 850 }
+      - { at: "2026-03-14T11:44:30Z", value: 400 }
+      - { at: "2026-03-14T11:50:45Z", value: 150 }
+      - { at: "2026-03-14T11:51:00Z", value: 400 }
+      - { at: "2026-03-14T11:55:30Z", value: 750 }
+      - { at: "2026-03-14T11:55:45Z", value: 400 }
+      - { at: "2026-03-14T12:01:15Z", value: 900 }
+      - { at: "2026-03-14T12:01:30Z", value: 400 }
+      - { at: "2026-03-14T12:02:30Z", value: 200 }
+      - { at: "2026-03-14T12:02:45Z", value: 400 }
+      - { at: "2026-03-14T12:03:15Z", value: 700 }
+      - { at: "2026-03-14T12:03:30Z", value: 400 }
+      - { at: "2026-03-14T12:04:30Z", value: 800 }
+      - { at: "2026-03-14T12:04:45Z", value: 400 }
+      - { at: "2026-03-14T12:05:15Z", value: 1000 }
+      - { at: "2026-03-14T12:05:30Z", value: 400 }
+      - { at: "2026-03-14T12:07:15Z", value: 950 }
+      - { at: "2026-03-14T12:07:30Z", value: 400 }
+      - { at: "2026-03-14T12:07:45Z", value: 150 }
+      - { at: "2026-03-14T12:08:00Z", value: 400 }
+      - { at: "2026-03-14T12:09:15Z", value: 600 }
+      - { at: "2026-03-14T12:09:30Z", value: 400 }
+
+inspector:
+  panel: Search p99 latency
+  selected: 0
+  notes:
+    - "Response received 12:06:00.296"
+    - "Rows returned: 61"
+  # Preliminary values request #1 saw for samples still in the ingestion delay.
+  overrides:
+    - { at: "2026-03-14T12:04:30Z", value: 500 }
+    - { at: "2026-03-14T12:05:15Z", value: 400 }
+    - { at: "2026-03-14T12:05:45Z", value: 650 }
+  requests:
+    - started: "12:06:00.112"
+      panel: Search p99 latency
+      ref_id: A
+      query: 'histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service="search"}[1m]))) * 1000'
+      series: search/p99_latency
+      from: "2026-03-14T11:51:00Z"
+      to: "2026-03-14T12:06:00Z"
+      step: 15s
+      cache: MISS
+      status: 200
+      duration: 184 ms
+      size: 3.9 kB
+    - started: "12:06:00.131"
+      panel: Services
+      ref_id: C
+      query: 'avg_over_time(service:p99_latency_ms[10m])'
+      series: search/p99_latency
+      from: "2026-03-14T11:56:00Z"
+      to: "2026-03-14T12:06:00Z"
+      step: 1m
+      cache: MISS
+      status: 200
+      duration: 92 ms
+      size: 1.2 kB
+    - started: "12:10:00.104"
+      panel: Search p99 latency
+      ref_id: A
+      query: 'histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket{service="search"}[1m]))) * 1000'
+      series: search/p99_latency
+      from: "2026-03-14T12:04:00Z"
+      to: "2026-03-14T12:10:00Z"
+      step: 15s
+      cache: INCREMENTAL
+      status: 200
+      duration: 61 ms
+      size: 1.1 kB
+    - started: "12:10:00.129"
+      panel: Services
+      ref_id: C
+      query: 'avg_over_time(service:p99_latency_ms[10m])'
+      series: search/p99_latency
+      from: "2026-03-14T12:00:00Z"
+      to: "2026-03-14T12:10:00Z"
+      step: 1m
+      cache: MISS
+      status: 200
+      duration: 88 ms
+      size: 1.2 kB
+
+faults:
+  - type: coarse_sampling
+    step: 1m

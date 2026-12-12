@@ -1,0 +1,87 @@
+# Base config with six services, for the interpolated-gap scenario:
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/interpolated-gap.yaml -static web/dist
+environment: production
+
+server:
+  addr: ":8080"
+
+metrics:
+  seed: 23
+  resolution: 15s
+  host:
+    cpu:    { base: 41, wave: 6, noise: 3 }
+    memory: { base: 63, wave: 3, noise: 1 }
+  # p99 baselines sit close together (200-260 ms) so the lines cross.
+  services:
+    - name: search
+      request_rate: { base: 1400, wave: 200, noise: 40 }
+      error_rate:   { base: 0.12, wave: 0.03, noise: 0.02 }
+      p99_latency:  { base: 235, wave: 10, noise: 22 }
+    - name: payments
+      request_rate: { base: 300, wave: 60, noise: 12 }
+      error_rate:   { base: 0.15, wave: 0.04, noise: 0.03 }
+      p99_latency:  { base: 205, wave: 10, noise: 22 }
+    - name: checkout
+      request_rate: { base: 600, wave: 100, noise: 20 }
+      error_rate:   { base: 0.3, wave: 0.08, noise: 0.05 }
+      p99_latency:  { base: 250, wave: 10, noise: 22 }
+    - name: auth
+      request_rate: { base: 900, wave: 150, noise: 30 }
+      error_rate:   { base: 0.2, wave: 0.05, noise: 0.04 }
+      p99_latency:  { base: 225, wave: 10, noise: 25 }
+    - name: gateway
+      request_rate: { base: 2800, wave: 400, noise: 60 }
+      error_rate:   { base: 0.18, wave: 0.05, noise: 0.04 }
+      p99_latency:  { base: 215, wave: 10, noise: 25 }
+    - name: catalog
+      request_rate: { base: 1100, wave: 180, noise: 35 }
+      error_rate:   { base: 0.1, wave: 0.03, noise: 0.02 }
+      p99_latency:  { base: 245, wave: 10, noise: 25 }
+
+alerting:
+  interval: 1m
+  group: latency-slo
+
+alerts:
+  - name: SearchSlowResponses
+    service: search
+    metric: p99_latency
+    op: ">"
+    threshold: 600
+    reducer: avg
+    window: 5m
+    for: 10m
+    severity: warning
+    summary: Search p99 latency (5m average) is above 600 ms.
+    expr: 'avg_over_time(service:p99_latency_ms{service="search"}[5m]) > 600'
+  - name: PaymentsSlowResponses
+    service: payments
+    metric: p99_latency
+    op: ">"
+    threshold: 800
+    reducer: max
+    window: 2m
+    for: 5m
+    severity: warning
+    summary: Payments p99 latency (2m max) is above 800 ms.
+    expr: 'max_over_time(service:p99_latency_ms{service="payments"}[2m]) > 800'
+  - name: CheckoutSlowResponses
+    service: checkout
+    metric: p99_latency
+    op: ">"
+    threshold: 900
+    reducer: avg
+    window: 10m
+    for: 5m
+    severity: critical
+    summary: Checkout p99 latency (10m average) is above 900 ms.
+    expr: 'avg_over_time(service:p99_latency_ms{service="checkout"}[10m]) > 900'
+  - name: GatewaySlowResponses
+    service: gateway
+    metric: p99_latency
+    op: ">"
+    threshold: 500
+    for: 2m
+    severity: warning
+    summary: Gateway p99 latency is above 500 ms.
+    expr: 'service:p99_latency_ms{service="gateway"} > 500'

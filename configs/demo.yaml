@@ -1,0 +1,119 @@
+environment: production
+
+server:
+  addr: ":8080"
+  static_dir: ""   # set to web/dist to serve the built frontend
+
+metrics:
+  seed: 42
+  resolution: 15s
+  host:
+    cpu:    { base: 48, wave: 12, noise: 3 }
+    memory: { base: 64, wave: 4, noise: 1 }
+  services:
+    - name: api-gateway
+      request_rate: { base: 2400, wave: 600, noise: 60 }
+      error_rate:   { base: 0.2, wave: 0.05, noise: 0.05 }
+      p99_latency:  { base: 180, wave: 30, noise: 12 }
+    - name: checkout
+      request_rate: { base: 650, wave: 180, noise: 25 }
+      error_rate:   { base: 0.35, wave: 0.1, noise: 0.08 }
+      p99_latency:  { base: 320, wave: 50, noise: 20 }
+    - name: payments
+      request_rate: { base: 420, wave: 120, noise: 18 }
+      error_rate:   { base: 0.15, wave: 0.05, noise: 0.04 }
+      p99_latency:  { base: 450, wave: 60, noise: 25 }
+    - name: search
+      request_rate: { base: 1500, wave: 400, noise: 50 }
+      error_rate:   { base: 0.1, wave: 0.03, noise: 0.02 }
+      p99_latency:  { base: 210, wave: 35, noise: 15 }
+
+  # Recurring incidents and gaps keep live mode interesting. They are
+  # ignored when a scenario is active.
+  incidents:
+    - series: checkout/error_rate
+      every: 2h
+      offset: 50m
+      duration: 25m
+      ramp: 4m
+      peak: 3.5
+    - series: payments/p99_latency
+      every: 3h
+      offset: 100m
+      duration: 15m
+      ramp: 3m
+      peak: 550
+  gaps:
+    - series: search/p99_latency
+      every: 4h
+      offset: 30m
+      duration: 6m
+
+alerting:
+  interval: 1m
+
+alerts:
+  - name: ApiGatewayHighErrorRate
+    service: api-gateway
+    metric: error_rate
+    op: ">"
+    threshold: 1
+    for: 5m
+    no_data_state: alerting
+    severity: critical
+    summary: More than 1% of gateway requests are failing.
+  - name: CheckoutHighErrorRate
+    service: checkout
+    metric: error_rate
+    op: ">"
+    threshold: 2
+    for: 5m
+    severity: critical
+    summary: More than 2% of checkout requests are failing.
+  - name: PaymentsSlowResponses
+    service: payments
+    metric: p99_latency
+    op: ">"
+    threshold: 800
+    for: 5m
+    no_data_state: alerting
+    severity: warning
+    summary: Payments p99 latency is above 800 ms, or payments stopped reporting latency.
+  - name: SearchSlowResponses
+    service: search
+    metric: p99_latency
+    op: ">"
+    threshold: 600
+    for: 10m
+    reducer: avg
+    window: 5m
+    severity: warning
+    summary: Search p99 latency (5m average) is above 600 ms.
+  - name: SearchLowTraffic
+    service: search
+    metric: request_rate
+    op: "<"
+    threshold: 500
+    for: 5m
+    reducer: min
+    window: 10m
+    no_data_state: alerting
+    severity: warning
+    summary: Search traffic dropped below 500 req/s at some point in the last 10 minutes.
+  - name: HostHighCPU
+    service: host
+    metric: cpu
+    op: ">"
+    threshold: 85
+    for: 10m
+    severity: warning
+    summary: Host CPU above 85%.
+  - name: HostHighMemory
+    service: host
+    metric: memory
+    op: ">"
+    threshold: 90
+    for: 15m
+    no_data_state: normal
+    severity: critical
+    summary: Host memory above 90%.

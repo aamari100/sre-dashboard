@@ -1,0 +1,116 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-conn.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=30m   (single image)
+#
+# Left: requests/s by edge-proxy pod and origin 5xx/s by pool, today (solid)
+# vs 1d ago (dashed, same color). Right: connection chart.
+#
+# The trick: the panel dashes 1d-ago series with an override regex /1d/,
+# which also matches pod k1d's TODAY series. Both k1d lines are dashed pink.
+# The pinned tooltip at 15:16 tells them apart: k1d ~700, k1d (1d ago)
+# ~1,200. Following the ~700 line back left, it is the one that jumps to
+# 2,750 at 15:03-15:09; the ~1,200 line peaks at 1,500.
+#
+# Requests/s peaks (today vs 1d ago):
+#   2kq 1,500 / 1,300 (+200)   9xw 2,200 / 1,900 (+300)
+#   c4m 3,400 / 2,900 (+500)   h7p 2,600 / 2,100 (+500)
+#   k1d 2,750 / 1,500 (+1,250) r2t 2,500 / 1,750 (+750)
+# Connections (every pod 2 curves, every pool 2):
+# Right column: larkspur-web, quarry-cdn, tidewater-tix, haldane-api, fennel-shop, orbit-api.
+#   2kq -> quarry-cdn, orbit-api      · 9xw -> tidewater-tix, fennel-shop
+#   c4m -> larkspur-web, tidewater-tix · h7p -> haldane-api, orbit-api
+#   k1d -> quarry-cdn, fennel-shop    · r2t -> larkspur-web, haldane-api
+# Origin 5xx/s peaks (today vs 1d ago, increase):
+#   larkspur-web 85 / 30 (+55) · quarry-cdn 70 / 25 (+45)
+#   tidewater-tix 95 / 70 (+25) · haldane-api 60 / 25 (+35)
+#   fennel-shop 45 / 30 (+15) · orbit-api 40 / 35 (+5)
+#
+# Answer: 60 err/s (k1d -> quarry-cdn +45, fennel-shop +15).
+# Wrong paths:
+#   k1d's lines swapped (dashed = yesterday), so r2t wins -> 90
+#   k1d's quarry curve traced to larkspur-web -> 70, to tidewater-tix -> 40
+#   k1d's fennel curve traced to haldane-api -> 80, to orbit-api -> 50
+#   c4m -> 80 · h7p -> 40 · 2kq -> 50
+name: moatly-conn
+description: Edge-proxy requests and origin 5xx, today vs yesterday, with a dense pod-to-pool connection chart.
+title: Edge · proxy to origin
+clock: "2026-11-12T15:20:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+variables:
+  - { name: datasource, value: prometheus-us-east-1 }
+  - { name: namespace, value: edge }
+  - { name: compare, value: 1d }
+
+connections:
+  title: Connections · edge-proxy pod → origin pool
+  color: "#6e9fff"
+  left: [edge-proxy-2kq, edge-proxy-9xw, edge-proxy-c4m, edge-proxy-h7p, edge-proxy-k1d, edge-proxy-r2t]
+  right: [larkspur-web, quarry-cdn, tidewater-tix, haldane-api, fennel-shop, orbit-api]
+  edges:
+    - { from: edge-proxy-2kq, to: quarry-cdn }
+    - { from: edge-proxy-2kq, to: orbit-api }
+    - { from: edge-proxy-9xw, to: tidewater-tix }
+    - { from: edge-proxy-9xw, to: fennel-shop }
+    - { from: edge-proxy-c4m, to: larkspur-web }
+    - { from: edge-proxy-c4m, to: tidewater-tix }
+    - { from: edge-proxy-h7p, to: haldane-api }
+    - { from: edge-proxy-h7p, to: orbit-api }
+    - { from: edge-proxy-k1d, to: quarry-cdn }
+    - { from: edge-proxy-k1d, to: fennel-shop }
+    - { from: edge-proxy-r2t, to: larkspur-web }
+    - { from: edge-proxy-r2t, to: haldane-api }
+
+custom_panels:
+  - id: requests
+    row: Traffic
+    title: Requests/s by edge-proxy pod · today vs 1d ago
+    unit: reqps
+    y_max: 4000
+    y_step: 500
+    legend_calcs: [none]
+    pin_tooltip: "2026-11-12T15:16:00Z"
+    lines:
+      - { name: 2kq, color: "#73bf69", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 900 }, { at: "2026-11-12T15:06:00Z", value: 1500 }, { at: "2026-11-12T15:11:00Z", value: 950 }] }
+      - { name: 2kq (1d ago), color: "#73bf69", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 880 }, { at: "2026-11-12T15:04:00Z", value: 1300 }, { at: "2026-11-12T15:09:00Z", value: 900 }] }
+      - { name: 9xw, color: "#5794f2", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1200 }, { at: "2026-11-12T14:53:00Z", value: 2200 }, { at: "2026-11-12T14:58:00Z", value: 1250 }] }
+      - { name: 9xw (1d ago), color: "#5794f2", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1150 }, { at: "2026-11-12T14:55:00Z", value: 1900 }, { at: "2026-11-12T15:00:00Z", value: 1200 }] }
+      - { name: c4m, color: "#ff9830", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1800 }, { at: "2026-11-12T15:00:00Z", value: 3400 }, { at: "2026-11-12T15:07:00Z", value: 1850 }] }
+      - { name: c4m (1d ago), color: "#ff9830", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1750 }, { at: "2026-11-12T15:01:00Z", value: 2900 }, { at: "2026-11-12T15:08:00Z", value: 1800 }] }
+      - { name: h7p, color: "#b877d9", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1400 }, { at: "2026-11-12T15:08:00Z", value: 2600 }, { at: "2026-11-12T15:13:00Z", value: 1450 }] }
+      - { name: h7p (1d ago), color: "#b877d9", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1350 }, { at: "2026-11-12T15:07:00Z", value: 2100 }, { at: "2026-11-12T15:12:00Z", value: 1400 }] }
+      # k1d's today series matches the /1d/ dash override too.
+      - { name: k1d, color: "#ff7383", dash: "6 4", jitter: 10, points: [{ at: "2026-11-12T14:00:00Z", value: 1050 }, { at: "2026-11-12T15:03:00Z", value: 2750 }, { at: "2026-11-12T15:09:00Z", value: 1050 }] }
+      - { name: k1d (1d ago), color: "#ff7383", dash: "6 4", jitter: 10, points: [{ at: "2026-11-12T14:00:00Z", value: 1200 }, { at: "2026-11-12T14:58:00Z", value: 1500 }, { at: "2026-11-12T15:05:00Z", value: 1200 }] }
+      - { name: r2t, color: "#f2cc0c", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1000 }, { at: "2026-11-12T14:56:00Z", value: 2500 }, { at: "2026-11-12T15:02:00Z", value: 1050 }] }
+      - { name: r2t (1d ago), color: "#f2cc0c", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 980 }, { at: "2026-11-12T14:57:00Z", value: 1750 }, { at: "2026-11-12T15:01:00Z", value: 1000 }] }
+
+  - id: origin5xx
+    row: Origins
+    title: Origin 5xx/s by pool · today vs 1d ago
+    unit: eps
+    y_max: 120
+    y_step: 10
+    legend_calcs: [none]
+    lines:
+      - { name: quarry-cdn, color: "#8ab8ff", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 12 }, { at: "2026-11-12T15:10:00Z", value: 70 }, { at: "2026-11-12T15:15:00Z", value: 13 }] }
+      - { name: quarry-cdn (1d ago), color: "#8ab8ff", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 11 }, { at: "2026-11-12T15:11:00Z", value: 25 }, { at: "2026-11-12T15:14:00Z", value: 12 }] }
+      - { name: larkspur-web, color: "#96d98d", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 8 }, { at: "2026-11-12T14:57:00Z", value: 85 }, { at: "2026-11-12T15:03:00Z", value: 9 }] }
+      - { name: larkspur-web (1d ago), color: "#96d98d", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 7 }, { at: "2026-11-12T14:58:00Z", value: 30 }, { at: "2026-11-12T15:02:00Z", value: 8 }] }
+      - { name: haldane-api, color: "#ffb357", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 10 }, { at: "2026-11-12T14:54:00Z", value: 60 }, { at: "2026-11-12T14:59:00Z", value: 11 }] }
+      - { name: haldane-api (1d ago), color: "#ffb357", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 9 }, { at: "2026-11-12T14:56:00Z", value: 25 }, { at: "2026-11-12T15:00:00Z", value: 10 }] }
+      - { name: orbit-api, color: "#ca95e5", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 14 }, { at: "2026-11-12T14:51:00Z", value: 40 }, { at: "2026-11-12T14:55:00Z", value: 15 }] }
+      - { name: orbit-api (1d ago), color: "#ca95e5", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 13 }, { at: "2026-11-12T14:52:00Z", value: 35 }, { at: "2026-11-12T14:56:00Z", value: 14 }] }
+      - { name: tidewater-tix, color: "#f2cc0c", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 18 }, { at: "2026-11-12T15:00:00Z", value: 95 }, { at: "2026-11-12T15:05:00Z", value: 20 }] }
+      - { name: tidewater-tix (1d ago), color: "#f2cc0c", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 17 }, { at: "2026-11-12T15:02:00Z", value: 70 }, { at: "2026-11-12T15:06:00Z", value: 18 }] }
+      - { name: fennel-shop, color: "#ff7383", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 6 }, { at: "2026-11-12T15:06:00Z", value: 45 }, { at: "2026-11-12T15:12:00Z", value: 7 }] }
+      - { name: fennel-shop (1d ago), color: "#ff7383", dash: "6 4", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 5 }, { at: "2026-11-12T15:07:00Z", value: 30 }, { at: "2026-11-12T15:11:00Z", value: 6 }] }

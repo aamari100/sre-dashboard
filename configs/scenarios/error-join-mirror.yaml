@@ -1,0 +1,134 @@
+# Use with the four-services base config:
+#
+#   go run ./cmd/sredash -config configs/four-services.yaml -scenario configs/scenarios/error-join-mirror.yaml -static web/dist
+#
+# Opens at the 6h range (06:00-12:00 UTC). Two chained faults, one answer:
+#   "What is checkout's current error rate?"  ->  3%
+#
+# Current (12:00) truth, every value on a gridline:
+#   service   req/s   errors/s   error %
+#   auth        400       16       4%     (AuthHighErrorRate Firing since 11:40)
+#   checkout    400       12       3%
+#   payments    200        2       1%
+#   search     1000        6       0.6%
+#
+# FAULT 1 (reverse_time): the "Errors/s by service" panel is drawn mirrored in
+#   time. Its legend shows only Max, so current values appear only at the
+#   panel's LEFT edge. Auth's 11:40-12:00 spike is drawn at 06:00-06:20.
+# FAULT 2 (service_table_join): the services table computes checkout's error
+#   rate as checkout errors / SEARCH req/s = 12 / 1000 = 1.2%.
+#
+# Solving: the table's auth 4%, payments 1%, search 0.6% match left-edge
+# errors / req/s (right-edge values match nothing); the auth alert timing
+# confirms the mirror; checkout = 12 / 400 = 3%, not the table's 1.2%.
+# Trap: checkout's drawn right edge (~4.6 err/s) / 400 = ~1.1%, close to 1.2%.
+#
+# Screenshots: stat cards, "Request rate by service", "Errors/s by service",
+# the alert rules table, the services table. Leave out the state timeline.
+name: error-join-mirror
+description: Errors/s panel drawn mirrored, and the services table divides checkout's errors by search's traffic.
+clock: "2026-03-14T12:00:00Z"
+range: 6h
+x_step: 1h
+noise: 0
+combined_request_rate: true
+combined_latency: true
+combined_errors: true
+hide_service_rows: true
+panels:
+  rps_by_service:
+    y_step: 200
+  p99_by_service:
+    y_step: 200
+  errors_by_service:
+    y_step: 2
+    legend_calcs: [max]
+
+points:
+  - series: auth/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 850 }
+      - { at: "2026-03-14T08:00:00Z", value: 1100 }
+      - { at: "2026-03-14T10:00:00Z", value: 800 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 500 }
+      - { at: "2026-03-14T08:30:00Z", value: 620 }
+      - { at: "2026-03-14T10:30:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: payments/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 250 }
+      - { at: "2026-03-14T09:00:00Z", value: 320 }
+      - { at: "2026-03-14T12:00:00Z", value: 200 }
+  - series: search/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 1050 }
+      - { at: "2026-03-14T08:00:00Z", value: 1300 }
+      - { at: "2026-03-14T09:30:00Z", value: 1800 }
+      - { at: "2026-03-14T10:30:00Z", value: 1000 }
+      - { at: "2026-03-14T11:00:00Z", value: 1150 }
+      - { at: "2026-03-14T11:30:00Z", value: 1400 }
+      - { at: "2026-03-14T12:00:00Z", value: 1000 }
+  - series: payments/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 320 }
+      - { at: "2026-03-14T07:57:00Z", value: 340 }
+      - { at: "2026-03-14T08:00:00Z", value: 900 }
+      - { at: "2026-03-14T08:30:00Z", value: 900 }
+      - { at: "2026-03-14T08:33:00Z", value: 350 }
+      - { at: "2026-03-14T10:00:00Z", value: 330 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 380 }
+      - { at: "2026-03-14T09:00:00Z", value: 420 }
+      - { at: "2026-03-14T11:00:00Z", value: 400 }
+      - { at: "2026-03-14T11:17:00Z", value: 420 }
+      - { at: "2026-03-14T11:20:00Z", value: 600 }
+      - { at: "2026-03-14T11:40:00Z", value: 600 }
+      - { at: "2026-03-14T11:43:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 450 }
+
+  # Error rates (%). errors/s = req/s x error % / 100.
+  - series: auth/error_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 0.3 }
+      - { at: "2026-03-14T11:38:00Z", value: 0.3 }
+      - { at: "2026-03-14T11:40:00Z", value: 3.5 }
+      - { at: "2026-03-14T12:00:00Z", value: 4 }
+  - series: checkout/error_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 0.8 }
+      - { at: "2026-03-14T07:40:00Z", value: 0.9 }
+      - { at: "2026-03-14T07:45:00Z", value: 3.5 }
+      - { at: "2026-03-14T08:15:00Z", value: 3.5 }
+      - { at: "2026-03-14T08:20:00Z", value: 1 }
+      - { at: "2026-03-14T11:00:00Z", value: 1.5 }
+      - { at: "2026-03-14T12:00:00Z", value: 3 }
+  - series: payments/error_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 0.6 }
+      - { at: "2026-03-14T12:00:00Z", value: 1 }
+  - series: search/error_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 0.3 }
+      - { at: "2026-03-14T12:00:00Z", value: 0.6 }
+
+faults:
+  - type: reverse_time
+    panel: errors_by_service
+  - type: service_table_join
+    service: checkout
+    with: search

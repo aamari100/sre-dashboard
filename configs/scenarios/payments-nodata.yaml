@@ -1,0 +1,60 @@
+# One planted fault, hidden in a busy multi-series panel.
+# View with ?range=15m.
+#
+# FAULT: PaymentsSlowResponses is reported Normal (with its last reported
+# value, like a stale cache).
+#   Rule: last > 800 ms, for 5m, no data -> Alerting.
+#   Payments p99 stops reporting at 11:50: its line simply ends partway
+#   across the "p99 latency by service" panel. With no data, the condition
+#   counts as true, so the rule went Pending at 11:50 and Firing at 11:55.
+#   The legend's "Last" shows the last non-null value, so no text anywhere
+#   says "No data".
+#
+# DECOYS (all reported correctly):
+#   - search p99 also has a gap (11:52-11:56) but resumes. SearchSlowResponses
+#     (avg 5m, no data -> No data) always has samples in its 5m window: Normal.
+#   - SearchLowTraffic (min over 10m < 500, for 5m) is Firing although traffic
+#     has recovered: the 11:50-11:55 dip is still inside the 10m window.
+#   - CheckoutHighErrorRate Firing (3% since 11:36, > 2% for 5m).
+#
+# Crop out the state timeline and the services table (it shows payments
+# p99 as "No data").
+name: payments-nodata
+description: PaymentsSlowResponses reported Normal although its series stopped at 11:50 and its rule alerts on no data.
+
+clock: "2026-03-14T12:00:00Z"
+hide_bands: true
+combined_latency: true
+
+incidents:
+  # Pull payments latency down into the same band as the other services so
+  # the lines cross. Covers the whole lookback, so it reads as baseline.
+  - series: payments/p99_latency
+    start: "2026-03-14T04:00:00Z"
+    end: "2026-03-14T20:00:00Z"
+    peak: -250
+    ramp: 1m
+
+gaps:
+  - series: payments/p99_latency
+    start: "2026-03-14T11:50:00Z"
+    end: "2026-03-14T13:00:00Z"
+  - series: search/p99_latency
+    start: "2026-03-14T11:52:00Z"
+    end: "2026-03-14T11:56:00Z"
+
+points:
+  - series: search/request_rate
+    values:
+      - { at: "2026-03-14T11:50:00Z", value: 300 }
+      - { at: "2026-03-14T11:55:00Z", value: ~ }
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+
+faults:
+  # value: payments' last reported p99 (11:49:45), matching the legend's "Last".
+  - type: alert_state_override
+    alert: PaymentsSlowResponses
+    state: Normal
+    value: 247.3518

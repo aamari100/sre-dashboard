@@ -1,0 +1,237 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-waf-push.yaml -static web/dist
+#
+# Screenshots (range 1h, 14:20-15:20 UTC = 08:20-09:20 Chicago):
+#   http://localhost:8080/?range=1h                   1. dashboard (Browser Time, no zone shown)
+#   http://localhost:8080/?range=1h&view=alerting     2. rules, policies, contact points, on-call (UTC)
+#
+# Story: an Argo CD sync pushes ruleset larkspur-checkout v43 at 14:52:00 UTC.
+# It rolls out in two stages: Larkspur's per-second block rate steps 4 -> 45
+# at 14:52:30 (canary pods) and 45 -> 165 at 14:54:15 (all pods). Tidewater's
+# bot flood runs 14:38-14:58:30. Panels show no query text (Grafana default).
+#
+# Tells:
+#   timezone - Browser Time (America/Chicago, UTC-6), no zone name anywhere.
+#     The annotation text says "synced 2026-11-12T14:52:00Z"; its marker sits
+#     at 08:52.
+#   hidden shift - the Blocked panel is a Loki query over waf-engine logs whose
+#     timestamps come from waf-engine's own clock, which runs 15m fast (broken
+#     NTP; nothing on the page says so), so it is drawn 15m late. The Requests
+#     panel (Prometheus, scrape time, blocked requests included) and the
+#     annotation are true. Tidewater's blocked line ramps up gradually (no
+#     shape to match against its traffic steps); only its sharp drop lines
+#     up, at 09:13:30 vs its traffic's 08:58:30. From 09:08 to 09:13:30 it
+#     blocks 690-760 req/s while receiving ~610: more blocked than received.
+#     No other blocked line echoes a traffic bump. Larkspur's two steps are
+#     drawn at 09:07:30 and 09:09:15, 15m after the sync marker.
+#
+# WAFTenantBlockSurge uses rate[5m] (the panel is rate[1m]), > 100, every 1m on
+# the minute, pending 5m. rate[5m] = the per-second rate averaged over the
+# last 5m: 14:56 -> (1.5x4 + 1.75x45 + 1.75x165)/5 = 74.7
+#            14:57 -> (0.5x4 + 1.75x45 + 2.75x165)/5 = 106.9
+#   first true 14:57:00 -> Firing 15:02:00 -> group_wait 30s -> page 15:02:30
+# Edge Primary (UTC): Ines Duarte 07:00-15:00, Marcus Bell 15:00-23:00;
+# overrides Kenji Ito 14:50-15:00, Priya Raman 15:00-15:10, Sam Okafor
+# 15:10-15:30. The Secondary layer is escalation only.
+#
+# Question: at what time (UTC) did the page for Larkspur's blocked checkout go out?
+# Answer: 15:02:30 UTC (to Priya Raman).
+# Wrong paths:
+#   1m panel line (first true 14:55)                -> 15:00:30
+#   one step 4 -> 165 at 14:52:30 (canary missed)  -> 15:01:30
+#   one step 4 -> 165 at 14:54:15 (canary ignored) -> 15:03:30
+#   pending period ignored                          -> 14:57:30
+#   group_wait ignored                              -> 15:02:00
+#   shift missed                                    -> 15:17:30
+#   chart times read as UTC                         -> 09:02:30
+name: moatly-waf-push
+description: A WAF rule push blocks one tenant's checkout during another tenant's bot flood; Browser Time dashboard, a silently shifted panel, and a UTC on-call schedule with short overrides.
+title: Edge · WAF overview
+clock: "2026-11-12T15:20:00Z"
+timezone: America/Chicago
+timezone_browser: true
+range: 1h
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+hide_sidebar: true
+variables:
+  - { name: metrics, value: prometheus-us-east-1 }
+  - { name: logs, value: loki-us-east-1 }
+  - { name: region, value: us-east-1 }
+  - { name: tenant, value: All }
+
+custom_panels:
+  - id: blocked_by_tenant
+    row: Blocked by WAF
+    title: Blocked requests/s by tenant
+    # Loki, not shown: sum by (tenant) (count_over_time({app="waf-engine", region="$region", tenant=~"$tenant"} |= "action=block" [1m])) / 60
+    offset: 15m   # log timestamps come from waf-engine's clock, 15m fast (not shown)
+    unit: reqps
+    y_max: 800    # tall enough to read the canary step; the flood stays under the popover
+    y_step: 100
+    legend_calcs: [none]
+    annotation:
+      at: "2026-11-12T14:52:00Z"
+      box_from: "2026-11-12T14:52:00Z"
+      box_to: "2026-11-12T15:01:00Z"
+      title: "Argo CD sync · waf-rules-us-east-1"
+      text:
+        - "ruleset larkspur-checkout v42 → v43 · rev 7f3c2a1"
+        - "synced 2026-11-12T14:52:00Z by ci-bot"
+      tags: [argocd, waf]
+    lines:   # true times; drawn 15m later
+      - name: larkspur
+        color: "#73bf69"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 4 }
+          - { at: "2026-11-12T14:31:00Z", value: 6 }
+          - { at: "2026-11-12T14:34:00Z", value: 4 }
+          # rate[1m] of a counter whose rate steps 4 -> 45 at 14:52:30 (canary
+          # pods) and 45 -> 165 at 14:54:15 (full rollout)
+          - { at: "2026-11-12T14:52:45Z", value: 14.25 }
+          - { at: "2026-11-12T14:53:00Z", value: 24.5 }
+          - { at: "2026-11-12T14:53:15Z", value: 34.75 }
+          - { at: "2026-11-12T14:53:30Z", value: 45 }
+          - { at: "2026-11-12T14:54:30Z", value: 75 }
+          - { at: "2026-11-12T14:54:45Z", value: 105 }
+          - { at: "2026-11-12T14:55:00Z", value: 135 }
+          - { at: "2026-11-12T14:55:15Z", value: 165 }
+          - { at: "2026-11-12T15:02:00Z", value: 172 }
+      - name: haldane
+        color: "#5794f2"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 8 }
+          - { at: "2026-11-12T14:44:00Z", value: 31 }
+          - { at: "2026-11-12T14:47:00Z", value: 9 }
+      - name: tidewater
+        color: "#ff9830"
+        points:
+          # bot-score learns the flood gradually, so this ramp doesn't copy the
+          # traffic steps; only the sharp end lines up (15m apart)
+          - { at: "2026-11-12T14:00:00Z", value: 45 }
+          # drawn steps at 08:53, 08:56, 08:59, 09:03, 09:08, 09:11; none lands
+          # on 08:57 (08:57 + 5m30s would collide with the answer)
+          - { at: "2026-11-12T14:38:00Z", value: 60 }
+          - { at: "2026-11-12T14:41:00Z", value: 210 }
+          - { at: "2026-11-12T14:44:00Z", value: 380 }
+          - { at: "2026-11-12T14:48:00Z", value: 520 }
+          - { at: "2026-11-12T14:53:00Z", value: 690 }   # drawn 09:08: above its ~610 req/s traffic
+          - { at: "2026-11-12T14:56:00Z", value: 760 }
+          - { at: "2026-11-12T14:58:30Z", value: 90 }
+          - { at: "2026-11-12T15:00:00Z", value: 50 }
+      - name: orbit
+        color: "#b877d9"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 18 }
+          - { at: "2026-11-12T14:29:00Z", value: 64 }
+          - { at: "2026-11-12T14:33:00Z", value: 20 }
+          - { at: "2026-11-12T14:59:00Z", value: 22 }
+      - name: quarry   # flat: no echo of its traffic bump
+        color: "#f2cc0c"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 26 }
+      - name: fennel
+        color: "#ff7383"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 12 }
+          - { at: "2026-11-12T14:35:00Z", value: 15 }
+
+  - id: requests_by_tenant
+    row: Traffic
+    title: Requests/s by tenant (incl. blocked)
+    # Prometheus, not shown: sum by (tenant) (rate(edge_requests_total{region="$region", tenant=~"$tenant"}[1m]))
+    unit: reqps
+    y_max: 3500
+    y_step: 500
+    legend_calcs: [none]
+    lines:
+      - name: larkspur
+        color: "#73bf69"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 420 }
+          - { at: "2026-11-12T14:46:00Z", value: 445 }
+          - { at: "2026-11-12T15:06:00Z", value: 440 }
+      - name: haldane
+        color: "#5794f2"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 310 }
+          - { at: "2026-11-12T15:12:00Z", value: 330 }
+      - name: tidewater
+        color: "#ff9830"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 600 }
+          - { at: "2026-11-12T14:38:00Z", value: 2700 }
+          - { at: "2026-11-12T14:39:00Z", value: 3100 }
+          - { at: "2026-11-12T14:47:00Z", value: 2900 }
+          - { at: "2026-11-12T14:58:30Z", value: 650 }
+          - { at: "2026-11-12T15:00:00Z", value: 610 }
+      - name: orbit
+        color: "#b877d9"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 880 }
+          - { at: "2026-11-12T14:59:00Z", value: 905 }
+      - name: quarry
+        color: "#f2cc0c"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 520 }
+          - { at: "2026-11-12T14:41:00Z", value: 560 }
+          - { at: "2026-11-12T14:49:00Z", value: 525 }
+      - name: fennel
+        color: "#ff7383"
+        points:
+          - { at: "2026-11-12T14:00:00Z", value: 240 }
+
+alerting:
+  folder: folder edge · group waf-blocks
+  rules:
+    - name: WAFTenantBlockSurge
+      expr: 'sum by (tenant) (rate(waf_blocked_requests_total[5m])) > 100'
+      for: 5m
+      interval: 1m
+      labels: { severity: page, team: edge }
+      summary: "Tenant {{ $labels.tenant }} is blocking more than 100 req/s."
+    - name: EdgeOriginErrors
+      expr: 'sum by (tenant) (rate(edge_origin_responses_total{code=~"5.."}[5m])) > 20'
+      for: 10m
+      interval: 1m
+      labels: { severity: ticket, team: edge }
+      summary: "Origin 5xx for {{ $labels.tenant }} above 20/s."
+  policy:
+    receiver: edge-slack
+    group_by: [alertname, tenant]
+    group_wait: 30s
+    children:
+      - matchers: ['severity="ticket"']
+        receiver: edge-jira
+      - matchers: ['team="edge"', 'severity="page"']
+        receiver: pd-edge-primary
+        group_wait: 30s
+  contact_points:
+    - { name: edge-slack, integration: Slack, target: "#edge-alerts" }
+    - { name: edge-jira, integration: Jira, target: "project EDGE" }
+    - { name: pd-edge-primary, integration: PagerDuty, target: "schedule Edge Primary" }
+  schedule:
+    name: Edge Primary
+    from: "2026-11-12T08:00:00Z"
+    to: "2026-11-12T16:00:00Z"
+    layers:
+      - name: Follow-the-sun
+        shifts:
+          - { who: Wen Li Tan, from: "2026-11-11T23:00:00Z", to: "2026-11-12T07:00:00Z", note: Singapore }
+          - { who: Inês Duarte, from: "2026-11-12T07:00:00Z", to: "2026-11-12T15:00:00Z", note: Lisbon }
+          - { who: Marcus Bell, from: "2026-11-12T15:00:00Z", to: "2026-11-12T23:00:00Z", note: Chicago }
+      - name: Secondary (escalation)
+        shifts:
+          - { who: Dana Kim, from: "2026-11-12T06:00:00Z", to: "2026-11-12T14:00:00Z" }
+          - { who: Luis Ortega, from: "2026-11-12T14:00:00Z", to: "2026-11-12T22:00:00Z" }
+    overrides:
+      - { who: Kenji Ito, from: "2026-11-12T14:50:00Z", to: "2026-11-12T15:00:00Z", note: handoff cover for Inês }
+      - { who: Priya Raman, from: "2026-11-12T15:00:00Z", to: "2026-11-12T15:10:00Z", note: covering Marcus }
+      - { who: Sam Okafor, from: "2026-11-12T15:10:00Z", to: "2026-11-12T15:30:00Z", note: covering Marcus }

@@ -1,0 +1,87 @@
+# Use with the four-services base config:
+#
+#   go run ./cmd/sredash -config configs/four-services.yaml -scenario configs/scenarios/stat-time-override.yaml -static web/dist
+#
+# Opens at the 6h range (06:00-12:00 UTC).
+#
+# FAULT: "Peak search traffic" (Max, Last 1h badge) ignores its time override
+# and reduces over the whole 6h range: it shows 1,800 req/s (the 09:30 peak)
+# instead of 1,400 req/s (the 11:30 peak, the max within 11:00-12:00).
+#
+# Cards, as they should read:
+#   Total traffic (Last)        2,000 req/s  = auth 400 + checkout 400 + payments 200 + search 1,000
+#                                            (auth is toggled off in the panel legend but still counts)
+#   Worst p99 (Max, Last 1h)    600 ms       = checkout plateau 11:20-11:40 (payments' 900 ms was 08:00-08:30)
+#   Peak search traffic (Max, Last 1h)  1,400 req/s  <- shows 1,800 (FAULT)
+#   Payments p99 (Last)         400 ms
+name: stat-time-override
+description: Peak search traffic card shows the 6h max instead of the max over its 1h override.
+clock: "2026-03-14T12:00:00Z"
+range: 6h
+x_step: 1h
+noise: 0
+combined_request_rate: true
+combined_latency: true
+panels:
+  rps_by_service:
+    hidden_series: [auth]
+    y_step: 200
+  p99_by_service:
+    y_step: 200
+
+points:
+  - series: auth/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 850 }
+      - { at: "2026-03-14T08:00:00Z", value: 1100 }
+      - { at: "2026-03-14T10:00:00Z", value: 800 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 500 }
+      - { at: "2026-03-14T08:30:00Z", value: 620 }
+      - { at: "2026-03-14T10:30:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: payments/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 250 }
+      - { at: "2026-03-14T09:00:00Z", value: 320 }
+      - { at: "2026-03-14T12:00:00Z", value: 200 }
+  - series: search/request_rate
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 1050 }
+      - { at: "2026-03-14T08:00:00Z", value: 1300 }
+      - { at: "2026-03-14T09:30:00Z", value: 1800 }
+      - { at: "2026-03-14T10:30:00Z", value: 1000 }
+      - { at: "2026-03-14T11:00:00Z", value: 1150 }
+      - { at: "2026-03-14T11:30:00Z", value: 1400 }
+      - { at: "2026-03-14T12:00:00Z", value: 1000 }
+  - series: payments/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 320 }
+      - { at: "2026-03-14T07:57:00Z", value: 340 }
+      - { at: "2026-03-14T08:00:00Z", value: 900 }
+      - { at: "2026-03-14T08:30:00Z", value: 900 }
+      - { at: "2026-03-14T08:33:00Z", value: 350 }
+      - { at: "2026-03-14T10:00:00Z", value: 330 }
+      - { at: "2026-03-14T12:00:00Z", value: 400 }
+  - series: checkout/p99_latency
+    interpolate: linear
+    values:
+      - { at: "2026-03-14T05:00:00Z", value: 380 }
+      - { at: "2026-03-14T09:00:00Z", value: 420 }
+      - { at: "2026-03-14T11:00:00Z", value: 400 }
+      - { at: "2026-03-14T11:17:00Z", value: 420 }
+      - { at: "2026-03-14T11:20:00Z", value: 600 }
+      - { at: "2026-03-14T11:40:00Z", value: 600 }
+      - { at: "2026-03-14T11:43:00Z", value: 480 }
+      - { at: "2026-03-14T12:00:00Z", value: 450 }
+
+faults:
+  - type: ignore_time_override
+    stat: peak_search

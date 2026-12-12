@@ -1,0 +1,60 @@
+# Stacked traps, one answer. Opens at the 15m range (11:45-12:00 UTC).
+#
+#   go run ./cmd/sredash -scenario configs/scenarios/search-mirror-avg.yaml -static web/dist
+#
+# Question: "If search p99 stays at its current value, at what time (UTC,
+# hh:mm) will SearchSlowResponses first be in the Firing state?"  ->  12:02
+#
+# Truth: search p99 is ~200 ms, has no samples from 11:47:15 to 11:50:45, and
+#   is exactly 700 ms from 11:51:00 on (the step to 700 happens inside the gap).
+#   Rule: avg(search p99 over 5m) > 600 ms, for 10m, evaluated every 1m.
+#   The average skips missing samples (no zeros, no interpolation). At 11:51
+#   the window (11:46-11:51] holds four ~200 samples and one 700 (avg ~300).
+#   At 11:52 the window (11:47-11:52] holds only 700s (avg 700), so the rule
+#   is Pending from 11:52 and first Fires at 11:52 + 10m = 12:02.
+#
+# TRAP 1 (reverse_time): the "p99 latency by service" panel is drawn mirrored.
+#   Search appears to sit at 700 from 11:45 to 11:54, slide down to ~200 by
+#   11:58, and stay there. Evidence: every line's left edge equals its legend
+#   "Last"; services table, stat card and alert value all say 700 now.
+#   Un-mirroring: drawn t -> true 23:45 - t.
+# TRAP 2 (connect_nulls + show_points): the gap is drawn as a straight ramp
+#   (drawn 11:54-11:58). The point markers show there are no samples on it.
+#   Treating the ramp as data delays the crossing.
+# TRAP 3 (alert_state_override): the alert table reports SearchSlowResponses
+#   Firing since 11:45, so table-trusting answers are "already firing".
+# TRAP 4 (avg window + for): ignoring the averaging or the pending period
+#   gives the wrong time.
+#
+# Screenshots: the latency panel (with legend), the alert rules table, the
+# services table. Leave out the state timeline (it shows Pending from 11:52).
+name: search-mirror-avg
+description: Mirrored latency panel with a connected gap, stale Firing state and a 5m-average rule; SearchSlowResponses fires at 12:02.
+clock: "2026-03-14T12:00:00Z"
+range: 15m
+hide_bands: true
+combined_latency: true
+panels:
+  p99_by_service:
+    y_step: 100
+    connect_nulls: true
+    show_points: true
+
+gaps:
+  # Samples 11:47:15 through 11:50:45 are missing (end is exclusive).
+  - series: search/p99_latency
+    start: "2026-03-14T11:47:15Z"
+    end: "2026-03-14T11:51:00Z"
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:50:00Z", value: 700 }
+
+faults:
+  - type: reverse_time
+    panel: p99_by_service
+  - type: alert_state_override
+    alert: SearchSlowResponses
+    state: Firing
+    active_since: "2026-03-14T11:45:00Z"

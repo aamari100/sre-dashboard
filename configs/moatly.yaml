@@ -1,0 +1,35 @@
+# Base config for Moatly scenarios: the four tenants stand in as services
+# (their RED rows are hidden; Moatly panels are custom panels).
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-waf-push.yaml -static web/dist
+environment: prod-us-east-1
+
+server:
+  addr: ":8080"
+
+metrics:
+  seed: 41
+  resolution: 15s
+  host:
+    cpu:    { base: 38, wave: 5, noise: 3 }
+    memory: { base: 61, wave: 3, noise: 1 }
+  services:
+    - name: larkspur
+      request_rate: { base: 420, wave: 60, noise: 12 }
+      error_rate:   { base: 0.2, wave: 0.05, noise: 0.03 }
+      p99_latency:  { base: 180, wave: 10, noise: 15 }
+    - name: haldane
+      request_rate: { base: 310, wave: 40, noise: 10 }
+      error_rate:   { base: 0.1, wave: 0.03, noise: 0.02 }
+      p99_latency:  { base: 160, wave: 10, noise: 15 }
+    - name: tidewater
+      request_rate: { base: 600, wave: 120, noise: 25 }
+      error_rate:   { base: 0.3, wave: 0.08, noise: 0.05 }
+      p99_latency:  { base: 210, wave: 10, noise: 20 }
+    - name: orbit
+      request_rate: { base: 880, wave: 100, noise: 20 }
+      error_rate:   { base: 0.15, wave: 0.04, noise: 0.03 }
+      p99_latency:  { base: 140, wave: 8, noise: 12 }
+
+alerting:
+  interval: 1m
+  group: waf-blocks

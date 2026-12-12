@@ -1,0 +1,8 @@
+bin/
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+configs/fixture*.yaml
+configs/scenarios/private/
+screenshots/
+.claude/

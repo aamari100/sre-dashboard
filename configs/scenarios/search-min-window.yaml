@@ -1,0 +1,47 @@
+# One planted fault, designed so the naive reading finds the wrong alert.
+# View with ?range=15m so 11:50 and 11:55 sit on gridlines.
+#
+# FAULT: SearchLowTraffic is reported Normal.
+#   Rule: min(search request rate over 10m) < 500 req/s, for 5m.
+#   Search traffic drops to exactly 300 req/s from 11:50 to 11:55, then
+#   recovers. The 10m min window still contains the dip at 12:00 (and until
+#   ~12:05), so the rule went Pending at 11:50, Firing at 11:55, and is
+#   Firing at 12:00. The panel looks recovered, so "Normal" looks right.
+#
+# DECOY (correct): SearchSlowResponses reported Pending since 11:54.
+#   Rule: avg(search p99 over 5m) > 600 ms, for 10m. p99 steps to 700 ms at
+#   11:50; the 5m average only crosses 600 at 11:54, so Firing is due at
+#   12:04. Naive "11:50 + 10m = 12:00" says it should already be Firing.
+#
+# DECOYS (correct): CheckoutHighErrorRate Firing (3% since 11:36, > 2% for
+# 5m); PaymentsSlowResponses Pending (900 ms since 11:57, > 800 ms for 5m).
+#
+# Crop out the state timeline: it shows SearchLowTraffic's true history.
+name: search-min-window
+description: SearchLowTraffic reported Normal although its 10m min window still contains the 11:50-11:55 dip.
+
+clock: "2026-03-14T12:00:00Z"
+hide_bands: true
+
+points:
+  - series: search/request_rate
+    values:
+      - { at: "2026-03-14T11:50:00Z", value: 300 }
+      - { at: "2026-03-14T11:55:00Z", value: ~ }
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:50:00Z", value: 700 }
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T11:36:00Z", value: 3 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:57:00Z", value: 900 }
+
+faults:
+  # value: the current raw request rate, as if the evaluator had used `last`
+  # instead of `min`, so the table's Value column agrees with "Normal".
+  - type: alert_state_override
+    alert: SearchLowTraffic
+    state: Normal
+    value: 1560.4493

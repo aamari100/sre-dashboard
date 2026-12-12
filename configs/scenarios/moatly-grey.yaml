@@ -1,0 +1,80 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-grey.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=30m   (single image)
+#
+# Greyscale dashboard (monochrome export). Each pod has one line pattern,
+# shared by both panels: 2kq solid · c4m dashed · h7p dotted · r2t dash-dot.
+# Network panel: receive above zero, transmit below (negative-Y).
+#
+# Network peaks (MB/s, ±4 jitter):
+#   2kq  rx 150 / tx 170   15:00-15:04
+#   c4m  rx 310 / tx 140   14:56-15:02   <- tallest line (receive)
+#   h7p  rx 250 / tx 230   15:08-15:13   <- long transmit plateau
+#   r2t  rx 120 / tx 260   tx spike at 15:03:00 (one sample), deepest point
+# TCP retransmits/s panel is STACKED (bottom to top 2kq, c4m, r2t, h7p;
+# gridlines every 250). At 15:03 (±8 jitter):
+#   2kq 500 (edge 500) · c4m 1,500 (edge 2,000) · r2t 1,250 (edge 3,250)
+#   · h7p 330 (edge ~3,580)
+#
+# Question: at the moment the pod with the highest transmit rate hit that
+# peak, how many TCP retransmits per second was it seeing (nearest 50)?
+# Answer: 1,250 (r2t's band at 15:03, from the 2,000 gridline to 3,250).
+# Wrong paths:
+#   r2t's top edge read as its value       -> 3,250
+#   c4m (dashed) edge or band              -> 2,000 / 1,500
+#   h7p plateau (long transmit) band       -> 1,500 (edge ~2,500)
+#   dash-dot read as solid / dotted        -> 500 / ~330 (edges 500 / 3,580)
+name: moatly-grey
+description: Monochrome edge-proxy dashboard; pods told apart only by line pattern, linked across a network panel and a CPU panel.
+title: Edge · proxy pods
+clock: "2026-11-12T15:20:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+greyscale: true
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+hide_sidebar: true
+variables:
+  - { name: datasource, value: prometheus-us-east-1 }
+  - { name: namespace, value: edge }
+  - { name: pod, value: edge-proxy-6f8d-.* }
+
+custom_panels:
+  - id: netio
+    row: Network
+    title: Network I/O by pod · receive (+) / transmit (−)
+    unit: MBps
+    y_max: 350
+    y_min: -300
+    y_step: 50
+    legend_calcs: [none]
+    lines:
+      - { name: 2kq rx, color: "#d0d0d0", jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 60 }, { at: "2026-11-12T15:00:00Z", value: 150 }, { at: "2026-11-12T15:04:00Z", value: 70 }] }
+      - { name: 2kq tx, color: "#d0d0d0", negative_y: true, jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 85 }, { at: "2026-11-12T15:00:00Z", value: 170 }, { at: "2026-11-12T15:04:00Z", value: 90 }] }
+      - { name: c4m rx, color: "#bcbcbc", dash: "6 4", jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 70 }, { at: "2026-11-12T14:56:00Z", value: 310 }, { at: "2026-11-12T15:02:00Z", value: 80 }] }
+      - { name: c4m tx, color: "#bcbcbc", dash: "6 4", negative_y: true, jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 90 }, { at: "2026-11-12T14:56:00Z", value: 140 }, { at: "2026-11-12T15:02:00Z", value: 95 }] }
+      - { name: h7p rx, color: "#a8a8a8", dash: "1.5 3", jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 65 }, { at: "2026-11-12T15:08:00Z", value: 250 }, { at: "2026-11-12T15:13:00Z", value: 70 }] }
+      - { name: h7p tx, color: "#a8a8a8", dash: "1.5 3", negative_y: true, jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 80 }, { at: "2026-11-12T15:08:00Z", value: 230 }, { at: "2026-11-12T15:13:00Z", value: 85 }] }
+      - { name: r2t rx, color: "#c6c6c6", dash: "8 3 1.5 3", jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 50 }, { at: "2026-11-12T15:02:30Z", value: 120 }, { at: "2026-11-12T15:04:30Z", value: 55 }] }
+      - { name: r2t tx, color: "#c6c6c6", dash: "8 3 1.5 3", negative_y: true, jitter: 4, points: [{ at: "2026-11-12T14:00:00Z", value: 75 }, { at: "2026-11-12T15:03:00Z", value: 260 }, { at: "2026-11-12T15:03:15Z", value: 150 }, { at: "2026-11-12T15:03:45Z", value: 80 }] }
+
+  - id: retransmits
+    row: TCP
+    title: TCP retransmits/s by pod
+    unit: short
+    stack: true   # Grafana "Stack series: Normal": each band's thickness is that pod
+    y_max: 4000
+    y_step: 250
+    legend_calcs: [none]
+    lines:   # stack order, bottom to top
+      - { name: 2kq, color: "#d0d0d0", jitter: 8, points: [{ at: "2026-11-12T14:00:00Z", value: 240 }, { at: "2026-11-12T14:59:00Z", value: 500 }, { at: "2026-11-12T15:05:00Z", value: 260 }] }
+      - { name: c4m, color: "#bcbcbc", dash: "6 4", jitter: 8, points: [{ at: "2026-11-12T14:00:00Z", value: 380 }, { at: "2026-11-12T14:55:00Z", value: 1500 }, { at: "2026-11-12T15:04:30Z", value: 410 }] }
+      - { name: r2t, color: "#c6c6c6", dash: "8 3 1.5 3", jitter: 8, points: [{ at: "2026-11-12T14:00:00Z", value: 290 }, { at: "2026-11-12T15:01:30Z", value: 1250 }, { at: "2026-11-12T15:05:00Z", value: 300 }] }
+      - { name: h7p, color: "#a8a8a8", dash: "1.5 3", jitter: 8, points: [{ at: "2026-11-12T14:00:00Z", value: 330 }, { at: "2026-11-12T15:07:00Z", value: 1520 }, { at: "2026-11-12T15:14:00Z", value: 350 }] }

@@ -1,0 +1,129 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/time-shift-compare.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=15m
+#
+# "p99 latency vs. 1d ago": today's search / payments / checkout on the left
+# axis (0-1,000 ms), dashed 1d-ago overlays on the right axis (0-2,500 ms).
+#
+# FAULT hidden_time_shift 3m on today's three lines: each point at true time t
+#   is drawn at t + 3m (no time-shift badge), so the chart shows today's
+#   11:52-12:07 under the 11:55-12:10 labels. Spacing and counts are normal.
+#   The 1d-ago overlays are NOT shifted.
+# Tells:
+#   - the alert annotation marker sits at 11:57:30 (true time of the 1,000 ms
+#     spike it reports), but today's 1,000 spike is drawn at 12:00:30
+#   - search Last 300 (true 12:10) while the right edge draws 400
+#     (search drops to 300 at 12:07:30, which is past the drawn data)
+#
+# Search today (true): 400 base; 11:57:30 1000, 11:58:45 150, 11:59:30 800,
+#   12:01:15 900, 12:02:30 200, 12:03:45 750, 12:05:45 850; 300 from 12:07:30.
+# Search 1d ago: 750 base; 11:56:30 1750, 12:00:45 1500, 12:03:00 500,
+#   12:04:15 1250, 12:07:45 2000.
+#
+# Answer: average over (12:00, 12:05], 20 samples each
+#   today  (17 x 400 + 900 + 200 + 750) / 20 = 432.5
+#   1d ago (17 x 750 + 1500 + 500 + 1250) / 20 = 800
+#   today was 367.5 ms LOWER.
+# Wrong paths:
+#   shift missed (today read by the labels = true 11:57:15-12:02): 462.5 -> 337.5 lower
+#   both lines un-shifted by 3m (1d ago read at 12:03-12:08):      837.5 -> 405 lower
+name: time-shift-compare
+description: Dual-axis 1d comparison where today's lines are drawn 3 minutes late with no time-shift badge; the overlays are correct.
+clock: "2026-03-14T12:10:00Z"
+range: 15m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+panels:
+  p99_by_service:
+    title: p99 latency vs. 1d ago
+    only_series: [search, payments, checkout]
+    compare:
+      - { series: search/p99_latency, offset: 24h, name: "search (1d ago)", axis: right, dashed: true }
+      - { series: payments/p99_latency, offset: 24h, name: "payments (1d ago)", axis: right, dashed: true }
+      - { series: checkout/p99_latency, offset: 24h, name: "checkout (1d ago)", axis: right, dashed: true }
+    y_max: 1000
+    y_step: 100
+    right_y_max: 2500
+    right_y_step: 500
+    show_points: true
+    legend_calcs: [last]
+    colors: ["#3d7be0", "#7b6cf0", "#2bb3a3", "#8ab8ff", "#b3a8ff", "#7fd8cc"]
+    annotation:
+      at: "2026-03-14T11:57:30Z"
+      box_from: "2026-03-14T11:55:15Z"
+      box_to: "2026-03-14T11:57:15Z"
+      title: "SearchLatencySpike"
+      text:
+        - "Normal → Alerting"
+        - "search p99 = 1,000 ms"
+      tags: [alert, search]
+
+points:
+  # One list in time order: yesterday (seen through the 1d offset), then today.
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 750 }
+      - { at: "2026-03-13T11:56:30Z", value: 1750 }
+      - { at: "2026-03-13T11:56:45Z", value: 750 }
+      - { at: "2026-03-13T12:00:45Z", value: 1500 }
+      - { at: "2026-03-13T12:01:00Z", value: 750 }
+      - { at: "2026-03-13T12:03:00Z", value: 500 }
+      - { at: "2026-03-13T12:03:15Z", value: 750 }
+      - { at: "2026-03-13T12:04:15Z", value: 1250 }
+      - { at: "2026-03-13T12:04:30Z", value: 750 }
+      - { at: "2026-03-13T12:07:45Z", value: 2000 }
+      - { at: "2026-03-13T12:08:00Z", value: 750 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 400 }
+      - { at: "2026-03-14T11:57:30Z", value: 1000 }
+      - { at: "2026-03-14T11:57:45Z", value: 400 }
+      - { at: "2026-03-14T11:58:45Z", value: 150 }
+      - { at: "2026-03-14T11:59:00Z", value: 400 }
+      - { at: "2026-03-14T11:59:30Z", value: 800 }
+      - { at: "2026-03-14T11:59:45Z", value: 400 }
+      - { at: "2026-03-14T12:01:15Z", value: 900 }
+      - { at: "2026-03-14T12:01:30Z", value: 400 }
+      - { at: "2026-03-14T12:02:30Z", value: 200 }
+      - { at: "2026-03-14T12:02:45Z", value: 400 }
+      - { at: "2026-03-14T12:03:45Z", value: 750 }
+      - { at: "2026-03-14T12:04:00Z", value: 400 }
+      - { at: "2026-03-14T12:05:45Z", value: 850 }
+      - { at: "2026-03-14T12:06:00Z", value: 400 }
+      - { at: "2026-03-14T12:07:30Z", value: 300 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 1250 }
+      - { at: "2026-03-13T11:58:15Z", value: 2250 }
+      - { at: "2026-03-13T11:58:30Z", value: 1250 }
+      - { at: "2026-03-13T12:05:30Z", value: 500 }
+      - { at: "2026-03-13T12:05:45Z", value: 1250 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 250 }
+      - { at: "2026-03-14T11:56:15Z", value: 600 }
+      - { at: "2026-03-14T11:56:30Z", value: 250 }
+      - { at: "2026-03-14T12:04:45Z", value: 100 }
+      - { at: "2026-03-14T12:05:00Z", value: 250 }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 1750 }
+      - { at: "2026-03-13T12:02:15Z", value: 2500 }
+      - { at: "2026-03-13T12:02:30Z", value: 1750 }
+      - { at: "2026-03-13T12:06:45Z", value: 1000 }
+      - { at: "2026-03-13T12:07:00Z", value: 1750 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 550 }
+      - { at: "2026-03-14T11:54:45Z", value: 850 }
+      - { at: "2026-03-14T11:55:00Z", value: 550 }
+      - { at: "2026-03-14T12:00:15Z", value: 350 }
+      - { at: "2026-03-14T12:00:30Z", value: 550 }
+
+faults:
+  - type: hidden_time_shift
+    panel: p99_by_service
+    series: [search, payments, checkout]
+    offset: 3m

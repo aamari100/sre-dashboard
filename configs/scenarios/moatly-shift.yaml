@@ -1,0 +1,101 @@
+# Use with the Moatly base config:
+#
+#   go run ./cmd/sredash -config configs/moatly.yaml -scenario configs/scenarios/moatly-shift.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=30m   (single image)
+#
+# The trick: the origin 5xx query carries a stray `offset 7m`, so every 5xx
+# plateau sits 7m AFTER the real errors. Nothing on the dashboard says so;
+# the lines run to 15:20 like the rest. The tell is the causal pattern:
+# larkspur-web, haldane-api and quarry-cdn each spike while no pod routing
+# to them is surging, and each starts exactly 7m after one connected pod's
+# surge starts (same shape). Only a 7m shift makes every spike line up.
+#
+# Requests/s (today) surges, true time:
+#   2kq 14:51-14:56 (1,500)  c4m 14:56-15:01 (2,300)  r2t 14:58-15:04 (2,500)
+#   9xw 15:03-15:08 (3,400, tallest)  k1d 15:05-15:11 (2,750)  h7p 15:12-15:17 (2,600)
+# Connections: tidewater-tix <- 9xw, c4m (both surges last 5 minutes).
+# 5xx plateaus as displayed -> true (-7m) -> cause:
+#   tidewater-tix 15:03-15:08 -> 14:56-15:01 -> c4m
+#   haldane-api   15:05-15:09 -> 14:58-15:02 -> r2t
+#   larkspur-web  15:06-15:10 -> 14:59-15:03 -> r2t
+#   quarry-cdn    15:12-15:18 -> 15:05-15:11 -> k1d
+#
+# Question: peak request rate today of the pod whose surge caused
+# tidewater-tix's 5xx spike (nearest 100)? Answer: edge-proxy-c4m, 2,300.
+# Wrong path: tidewater's displayed plateau lines up exactly with 9xw
+#   (15:03-15:08) -> 3,400.
+name: moatly-shift
+description: Edge-proxy requests and origin 5xx whose query silently runs 7 minutes late, with a connection chart.
+title: Edge · proxy to origin
+clock: "2026-11-12T15:20:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+noise: 0
+hide_service_rows: true
+hide_alerts: true
+hide_stats: true
+hide_host_row: true
+variables:
+  - { name: datasource, value: prometheus-us-east-1 }
+  - { name: namespace, value: edge }
+  - { name: compare, value: 1d }
+
+connections:
+  title: Connections · edge-proxy pod → origin pool
+  color: "#6e9fff"
+  left: [edge-proxy-2kq, edge-proxy-9xw, edge-proxy-c4m, edge-proxy-h7p, edge-proxy-k1d, edge-proxy-r2t]
+  right: [larkspur-web, quarry-cdn, tidewater-tix, haldane-api, fennel-shop, orbit-api]
+  edges:
+    - { from: edge-proxy-2kq, to: quarry-cdn }
+    - { from: edge-proxy-2kq, to: orbit-api }
+    - { from: edge-proxy-9xw, to: tidewater-tix }
+    - { from: edge-proxy-9xw, to: fennel-shop }
+    - { from: edge-proxy-c4m, to: larkspur-web }
+    - { from: edge-proxy-c4m, to: tidewater-tix }
+    - { from: edge-proxy-h7p, to: haldane-api }
+    - { from: edge-proxy-h7p, to: orbit-api }
+    - { from: edge-proxy-k1d, to: quarry-cdn }
+    - { from: edge-proxy-k1d, to: fennel-shop }
+    - { from: edge-proxy-r2t, to: larkspur-web }
+    - { from: edge-proxy-r2t, to: haldane-api }
+
+custom_panels:
+  - id: requests
+    row: Traffic
+    title: Requests/s by edge-proxy pod · today vs 1d ago
+    unit: reqps
+    y_max: 4000
+    y_step: 500
+    legend_calcs: [none]
+    lines:
+      - { name: 2kq, color: "#73bf69", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 900 }, { at: "2026-11-12T14:51:00Z", value: 1500 }, { at: "2026-11-12T14:56:00Z", value: 950 }] }
+      - { name: 2kq (1d ago), color: "#73bf69", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 880 }, { at: "2026-11-12T14:53:00Z", value: 1300 }, { at: "2026-11-12T14:58:00Z", value: 900 }] }
+      - { name: 9xw, color: "#5794f2", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1800 }, { at: "2026-11-12T15:03:00Z", value: 3400 }, { at: "2026-11-12T15:08:00Z", value: 1850 }] }
+      - { name: 9xw (1d ago), color: "#5794f2", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1750 }, { at: "2026-11-12T15:04:00Z", value: 2900 }, { at: "2026-11-12T15:10:00Z", value: 1800 }] }
+      - { name: c4m, color: "#ff9830", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1200 }, { at: "2026-11-12T14:56:00Z", value: 2300 }, { at: "2026-11-12T15:01:00Z", value: 1250 }] }
+      - { name: c4m (1d ago), color: "#ff9830", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1150 }, { at: "2026-11-12T14:55:00Z", value: 1900 }, { at: "2026-11-12T15:00:00Z", value: 1200 }] }
+      - { name: h7p, color: "#b877d9", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1400 }, { at: "2026-11-12T15:12:00Z", value: 2600 }, { at: "2026-11-12T15:17:00Z", value: 1450 }] }
+      - { name: h7p (1d ago), color: "#b877d9", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1350 }, { at: "2026-11-12T15:11:00Z", value: 2100 }, { at: "2026-11-12T15:16:00Z", value: 1400 }] }
+      - { name: k1d, color: "#ff7383", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 700 }, { at: "2026-11-12T15:05:00Z", value: 2750 }, { at: "2026-11-12T15:11:00Z", value: 700 }] }
+      - { name: k1d (1d ago), color: "#ff7383", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1200 }, { at: "2026-11-12T15:00:00Z", value: 1500 }, { at: "2026-11-12T15:07:00Z", value: 1200 }] }
+      - { name: r2t, color: "#f2cc0c", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 1000 }, { at: "2026-11-12T14:58:00Z", value: 2500 }, { at: "2026-11-12T15:04:00Z", value: 1050 }] }
+      - { name: r2t (1d ago), color: "#f2cc0c", dash: "6 4", jitter: 30, points: [{ at: "2026-11-12T14:00:00Z", value: 980 }, { at: "2026-11-12T14:59:00Z", value: 1750 }, { at: "2026-11-12T15:03:00Z", value: 1000 }] }
+
+  # Query carries a stray `offset 7m`: every plateau is 7m late.
+  - id: origin5xx
+    row: Origins
+    title: Origin 5xx/s by pool
+    unit: eps
+    y_max: 120
+    y_step: 10
+    legend_calcs: [none]
+    lines:
+      - { name: larkspur-web, color: "#96d98d", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 8 }, { at: "2026-11-12T15:06:00Z", value: 85 }, { at: "2026-11-12T15:10:00Z", value: 9 }] }
+      - { name: quarry-cdn, color: "#8ab8ff", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 12 }, { at: "2026-11-12T15:12:00Z", value: 70 }, { at: "2026-11-12T15:18:00Z", value: 13 }] }
+      - { name: tidewater-tix, color: "#f2cc0c", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 18 }, { at: "2026-11-12T15:03:00Z", value: 95 }, { at: "2026-11-12T15:08:00Z", value: 20 }] }
+      - { name: haldane-api, color: "#ffb357", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 10 }, { at: "2026-11-12T15:05:00Z", value: 60 }, { at: "2026-11-12T15:09:00Z", value: 11 }] }
+      - { name: fennel-shop, color: "#ff7383", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 6 }] }
+      - { name: orbit-api, color: "#ca95e5", jitter: 1.5, points: [{ at: "2026-11-12T14:00:00Z", value: 14 }] }

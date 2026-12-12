@@ -1,0 +1,69 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/interpolated-gap.yaml -static web/dist
+#
+# Clock 12:10:00 UTC, range 30m (11:40-12:10), samples every 15s.
+#
+# Data (p99 latency, ms):
+#   search    exactly 200 from 11:45:00 to 11:50:00; NO samples 11:50:15-11:53:45
+#             (drawn as a straight diagonal without markers); exactly 700 from 11:54:00
+#   payments  ~200, exactly 650 from 11:48:00
+#   checkout  ~250, exactly 750 from 11:53:00
+#   auth, gateway, catalog  always below 450, crossing the others
+#
+# Rule: SearchSlowResponses = avg_over_time(search p99 [5m]) > 600, for 10m,
+# evaluated every 1m on the minute.
+#   Correct (nulls skipped):  Normal at 11:54 (avg 300), Pending from 11:55, Firing from 12:05
+#   FAULT interpolate_nulls:  the gap is filled 200 -> 700 linearly before averaging:
+#                             11:55 avg 512.5, 11:56 avg 596.9, 11:57 avg 656.3
+#                             -> Pending from 11:57, Firing from 12:07
+#   The alert list (state + since), state history and the panel's bands all
+#   show the faulty result.
+# Decoy: the same rule on checkout (correctly) gives Pending 11:57 / Firing 12:07,
+# matching the faulty search bands; on payments it gives Pending 11:53 / Firing 12:03.
+#
+# The server prints both search histories and the payments/checkout results
+# at startup ("EVALUATOR CHECK").
+name: interpolated-gap
+description: SearchSlowResponses evaluated with the gap interpolated instead of skipped; Pending/Firing reported two minutes late.
+clock: "2026-03-14T12:10:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+hide_bands: true
+combined_latency: true
+hide_service_rows: true
+panels:
+  p99_by_service:
+    y_step: 100
+    y_max: 1000
+    connect_nulls: true
+    show_points: true
+    legend_calcs: [none]
+    bands_from: SearchSlowResponses
+    # search, payments, checkout, auth, gateway, catalog:
+    # two blues, a blue-violet, a teal, two greens
+    colors: ["#3d7be0", "#5ea2f0", "#7b6cf0", "#2bb3a3", "#4fae5a", "#86c45a"]
+
+gaps:
+  # Samples 11:50:15 through 11:53:45 are missing (end is exclusive).
+  - series: search/p99_latency
+    start: "2026-03-14T11:50:15Z"
+    end: "2026-03-14T11:54:00Z"
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:45:00Z", value: 200 }
+      - { at: "2026-03-14T11:54:00Z", value: 700 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:48:00Z", value: 650 }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-14T11:53:00Z", value: 750 }
+
+faults:
+  - type: interpolate_nulls
+    alert: SearchSlowResponses

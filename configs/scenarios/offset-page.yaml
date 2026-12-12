@@ -1,0 +1,128 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/offset-page.yaml -static web/dist
+#
+# Screenshots:
+#   http://localhost:8080/?range=15m                  dashboard
+#   http://localhost:8080/?range=15m&view=alerting    rules, policies, contact points, on-call
+#
+# The latency panel's query has a leftover `offset 3m`: every line (and its
+# legend) shows the data from 3 minutes earlier, so an event at true time t
+# is drawn at t + 3m. Nothing else is shifted; the alert rules evaluate the
+# real series.
+#
+# Search p99 (true): 500 base; single 950 spike at 11:53:45; 950 from
+# 11:56:30 through 12:03:45; 500 after.
+# Drawn: spike at 11:56:45, high from 11:59:30 to 12:06:45.
+#
+# SearchLatencyCritical: max_over_time(p99[1m]) > 900, for 2m, every 1m (:00).
+#   true:  11:54 true, 11:55 false (spike resets); 11:57 true (window
+#          11:56:15-11:57 has 11:56:30), 11:58, 11:59 true -> Firing 11:59:00
+#   group_wait 30s -> notification 11:59:30
+# Routing: labels team=search, severity=critical, env=production,
+#   cluster=east-1. Route 1 (warning|info) no; route 2 (cluster east, continue)
+#   -> ops-webhook (not a page), continues; route 3 (team search, critical)
+#   -> pagerduty-search; its child (env staging) no; stop. Route 4 never reached.
+# pagerduty-search -> schedule "Search Primary": Wei Chen (override) until 11:58,
+#   Nadia Okafor 11:58-12:00, Marcus Lindqvist from 12:00.
+#
+# Answer: Nadia Okafor, paged at 11:59:30.
+# Wrong paths:
+#   offset missed (chart read as drawn): Pending 12:00, Firing 12:02, page 12:02:30 -> Marcus Lindqvist
+#   offset applied the wrong way (+3m):  Firing 12:05 -> Marcus Lindqvist
+#   `for 2m` ignored (first true eval):  11:54 (or 11:57 drawn) -> Wei Chen
+name: offset-page
+description: The latency panel query has a leftover offset 3m; who gets paged depends on the real firing time against an on-call handoff.
+clock: "2026-03-14T12:10:00Z"
+range: 15m
+x_step: 1m
+x_label_step: 1m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+hide_alerts: true
+panels:
+  p99_by_service:
+    title: p99 latency by service
+    only_series: [search, payments, checkout]
+    offset: 3m
+    query: 'histogram_quantile(0.99, sum by (le, service) (rate(http_request_duration_seconds_bucket{service=~"search|payments|checkout"}[1m] offset 3m))) * 1000'
+    y_max: 1200
+    y_step: 100
+    show_points: true
+    legend_calcs: [last, max]
+    colors: ["#3d7be0", "#7b6cf0", "#2bb3a3"]
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 500 }
+      - { at: "2026-03-14T11:53:45Z", value: 950 }
+      - { at: "2026-03-14T11:54:00Z", value: 500 }
+      - { at: "2026-03-14T11:56:30Z", value: 950 }
+      - { at: "2026-03-14T12:04:00Z", value: 500 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 300 }
+      - { at: "2026-03-14T11:58:15Z", value: 650 }
+      - { at: "2026-03-14T11:58:30Z", value: 300 }
+      - { at: "2026-03-14T12:02:45Z", value: 150 }
+      - { at: "2026-03-14T12:03:00Z", value: 300 }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 700 }
+      - { at: "2026-03-14T11:55:15Z", value: 850 }
+      - { at: "2026-03-14T11:55:30Z", value: 700 }
+      - { at: "2026-03-14T12:00:45Z", value: 550 }
+      - { at: "2026-03-14T12:01:00Z", value: 700 }
+
+alerting:
+  rules:
+    - name: SearchLatencyCritical
+      expr: 'max_over_time(service:p99_latency_ms{service="search"}[1m]) > 900'
+      for: 2m
+      interval: 1m
+      summary: search p99 above 900 ms
+      labels: { team: search, severity: critical, env: production, cluster: east-1 }
+    - name: SearchLatencyWarning
+      expr: 'avg_over_time(service:p99_latency_ms{service="search"}[5m]) > 600'
+      for: 5m
+      interval: 1m
+      summary: search p99 5m average above 600 ms
+      labels: { team: search, severity: warning, env: production, cluster: east-1 }
+  policy:
+    receiver: default-email
+    group_by: [alertname, cluster]
+    group_wait: 30s
+    children:
+      - matchers: ['team="search"', 'severity=~"warning|info"']
+        receiver: slack-search
+      - matchers: ['cluster=~"east-.*"']
+        receiver: ops-webhook
+        continue: true
+      - matchers: ['team="search"', 'severity="critical"']
+        receiver: pagerduty-search
+        group_wait: 30s
+        children:
+          - matchers: ['env="staging"']
+            receiver: pagerduty-search-staging
+      - matchers: ['severity="critical"']
+        receiver: pagerduty-sre
+  contact_points:
+    - { name: pagerduty-search, integration: PagerDuty, target: "Search Primary (schedule)" }
+    - { name: pagerduty-search-staging, integration: PagerDuty, target: "Search Staging (schedule)" }
+    - { name: pagerduty-sre, integration: PagerDuty, target: "SRE On-call (schedule)" }
+    - { name: ops-webhook, integration: Webhook, target: "https://ops-bridge.internal/hooks/grafana" }
+    - { name: slack-search, integration: Slack, target: "#search-alerts" }
+    - { name: default-email, integration: Email, target: "sre-team@example.com" }
+  schedule:
+    name: Search Primary
+    from: "2026-03-14T11:50:00Z"
+    to: "2026-03-14T12:10:00Z"
+    layers:
+      - name: Primary rotation
+        shifts:
+          - { who: Nadia Okafor, from: "2026-03-14T08:00:00Z", to: "2026-03-14T12:00:00Z" }
+          - { who: Marcus Lindqvist, from: "2026-03-14T12:00:00Z", to: "2026-03-14T20:00:00Z" }
+    overrides:
+      - { who: Wei Chen, from: "2026-03-14T11:30:00Z", to: "2026-03-14T11:58:00Z", note: "covering Nadia" }

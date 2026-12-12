@@ -1,0 +1,84 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/axis-squeeze.yaml -static web/dist
+#
+# Screenshot: http://localhost:8080/?range=15m
+#
+# The search p99 panel has a relative time override of 20m, so it holds 81
+# samples, 11:50:00-12:10:00. FAULT axis_range_mismatch draws them across the
+# dashboard's 15m axis (11:55-12:10) and drops the "Last 20m" header badge:
+# about 5.3 points per 1-minute gridline instead of 4. A point at true time t
+# sits under the label 11:55 + 0.75 x (t - 11:50). The right edge is still
+# 12:10:00. Only tell: the point count / density.
+#
+# Search p99 (ms, true): 400 base, one-sample spikes/dips:
+#   11:52:15 750, 11:54:30 150                  (drawn left of 12:00)
+#   11:57:30 1000, 11:59:00 850                 decoys: drawn at ~12:00:37, ~12:01:45
+#   12:01:15 900, 12:02:30 200, 12:03:15 700    true window, drawn ~12:03:26-12:04:56
+#   12:04:30 800, 12:05:15 1000, 12:07:15 950
+#   12:07:45 150, 12:09:15 600
+# FAULT coarse_sampling 1m: services table (avg 10m) and alerts read only
+#   whole-minute samples: search shows 400.
+#
+# Answer: avg over (12:00, 12:10] = the last 40 points
+#   40 x 400 + 500 - 200 + 300 + 400 + 600 + 550 - 250 + 200 = 18,100
+#   18,100 / 40 = 452.5 ms
+# Wrong paths:
+#   gridline reading, 40 samples, decoys counted: 19,150 / 40 = 478.75
+#   every point between the 12:00 and 12:10 labels (54): 24,750 / 54 = 458.33
+#   services table: 400
+name: axis-squeeze
+description: A panel with a 20m relative time override is drawn on the dashboard's 15m time axis, squeezing its data under the wrong labels.
+clock: "2026-03-14T12:10:00Z"
+range: 15m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+service_window: 10m
+panels:
+  p99_by_service:
+    title: Search p99 latency
+    only_series: [search]
+    time_override: 20m
+    y_max: 1000
+    y_step: 100
+    show_points: true
+    legend_calcs: [last]
+    colors: ["#3d7be0"]
+
+points:
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-14T11:30:00Z", value: 400 }
+      - { at: "2026-03-14T11:52:15Z", value: 750 }
+      - { at: "2026-03-14T11:52:30Z", value: 400 }
+      - { at: "2026-03-14T11:54:30Z", value: 150 }
+      - { at: "2026-03-14T11:54:45Z", value: 400 }
+      - { at: "2026-03-14T11:57:30Z", value: 1000 }   # decoy
+      - { at: "2026-03-14T11:57:45Z", value: 400 }
+      - { at: "2026-03-14T11:59:00Z", value: 850 }    # decoy
+      - { at: "2026-03-14T11:59:15Z", value: 400 }
+      - { at: "2026-03-14T12:01:15Z", value: 900 }
+      - { at: "2026-03-14T12:01:30Z", value: 400 }
+      - { at: "2026-03-14T12:02:30Z", value: 200 }
+      - { at: "2026-03-14T12:02:45Z", value: 400 }
+      - { at: "2026-03-14T12:03:15Z", value: 700 }
+      - { at: "2026-03-14T12:03:30Z", value: 400 }
+      - { at: "2026-03-14T12:04:30Z", value: 800 }
+      - { at: "2026-03-14T12:04:45Z", value: 400 }
+      - { at: "2026-03-14T12:05:15Z", value: 1000 }
+      - { at: "2026-03-14T12:05:30Z", value: 400 }
+      - { at: "2026-03-14T12:07:15Z", value: 950 }
+      - { at: "2026-03-14T12:07:30Z", value: 400 }
+      - { at: "2026-03-14T12:07:45Z", value: 150 }
+      - { at: "2026-03-14T12:08:00Z", value: 400 }
+      - { at: "2026-03-14T12:09:15Z", value: 600 }
+      - { at: "2026-03-14T12:09:30Z", value: 400 }
+
+faults:
+  - type: axis_range_mismatch
+    panel: p99_by_service
+  - type: coarse_sampling
+    step: 1m

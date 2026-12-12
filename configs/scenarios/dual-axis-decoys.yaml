@@ -1,0 +1,141 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/dual-axis-decoys.yaml -static web/dist
+#
+# Dual-axis 1d comparison (today left 0-1,000, 1d ago dashed on the right
+# 0-2,500), legend Last only, two faults:
+#   reverse_time: the panel (overlays included) is drawn mirrored in time.
+#   coarse_sampling 1m: the services table (avg 5m) and alerts read only
+#     whole-minute samples and miss every 15s spike and dip.
+# Every line has flat levels and off-minute 15s spikes/dips at both ends, so
+# either 5-minute end window looks plausible. All alerts stay Normal.
+# Only tells: search Last 300 (and alert value / services table 300) while the
+#   drawn right edge is 200; search's step reads 300 -> 200 instead of 200 -> 300.
+#
+# Search today (left): 200 until 11:52, 300 after.
+#   real (12:05,12:10]: 900 @12:06:45, 100 @12:08:15, 700 @12:09:30
+#   decoys (drawn into the window): 800 @11:41:15, 100 @11:42:45, 1000 @11:43:30
+# Search 1d ago (right): 500 flat.
+#   real (12:05,12:10]: 1500 @12:05:45, 250 @12:07:45, 1250 @12:08:45
+#   decoys: 1250 @11:40:45, 250 @11:42:15, 1750 @11:44:15
+#
+# Answer, 20 samples each:
+#   today  (17 x 300 + 900 + 100 + 700) / 20 = 340
+#   1d ago (17 x 500 + 1500 + 250 + 1250) / 20 = 575
+#   today was 235 ms LOWER.
+# Wrong paths:
+#   drawn window at face value (mirror missed): 265 vs 587.5 -> 322.5 lower
+#   services table 300 vs true 1d ago 575:      275 lower
+#   services table 300 vs drawn 1d ago 587.5:   287.5 lower
+name: dual-axis-decoys
+description: Mirrored dual-axis 1d comparison with mirrored decoy spikes; the services table and alerts skip 15s samples.
+clock: "2026-03-14T12:10:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_latency: true
+hide_service_rows: true
+service_window: 5m
+panels:
+  p99_by_service:
+    title: p99 latency vs. 1d ago
+    only_series: [search, payments, checkout]
+    compare:
+      - { series: search/p99_latency, offset: 24h, name: "search (1d ago)", axis: right, dashed: true }
+      - { series: payments/p99_latency, offset: 24h, name: "payments (1d ago)", axis: right, dashed: true }
+      - { series: checkout/p99_latency, offset: 24h, name: "checkout (1d ago)", axis: right, dashed: true }
+    y_max: 1000
+    y_step: 100
+    right_y_max: 2500
+    right_y_step: 500
+    show_points: true
+    legend_calcs: [last]
+    colors: ["#3d7be0", "#7b6cf0", "#2bb3a3", "#8ab8ff", "#b3a8ff", "#7fd8cc"]
+
+points:
+  # One list in time order: yesterday (seen through the 1d offset), then today.
+  - series: search/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 500 }
+      - { at: "2026-03-13T11:40:45Z", value: 1250 }   # decoy
+      - { at: "2026-03-13T11:41:00Z", value: 500 }
+      - { at: "2026-03-13T11:42:15Z", value: 250 }    # decoy
+      - { at: "2026-03-13T11:42:30Z", value: 500 }
+      - { at: "2026-03-13T11:44:15Z", value: 1750 }   # decoy
+      - { at: "2026-03-13T11:44:30Z", value: 500 }
+      - { at: "2026-03-13T11:51:15Z", value: 1000 }
+      - { at: "2026-03-13T11:51:30Z", value: 500 }
+      - { at: "2026-03-13T11:59:45Z", value: 250 }
+      - { at: "2026-03-13T12:00:00Z", value: 500 }
+      - { at: "2026-03-13T12:05:45Z", value: 1500 }
+      - { at: "2026-03-13T12:06:00Z", value: 500 }
+      - { at: "2026-03-13T12:07:45Z", value: 250 }
+      - { at: "2026-03-13T12:08:00Z", value: 500 }
+      - { at: "2026-03-13T12:08:45Z", value: 1250 }
+      - { at: "2026-03-13T12:09:00Z", value: 500 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 200 }
+      - { at: "2026-03-14T11:41:15Z", value: 800 }    # decoy
+      - { at: "2026-03-14T11:41:30Z", value: 200 }
+      - { at: "2026-03-14T11:42:45Z", value: 100 }    # decoy
+      - { at: "2026-03-14T11:43:00Z", value: 200 }
+      - { at: "2026-03-14T11:43:30Z", value: 1000 }   # decoy
+      - { at: "2026-03-14T11:43:45Z", value: 200 }
+      - { at: "2026-03-14T11:52:00Z", value: 300 }
+      - { at: "2026-03-14T11:56:15Z", value: 600 }
+      - { at: "2026-03-14T11:56:30Z", value: 300 }
+      - { at: "2026-03-14T12:06:45Z", value: 900 }
+      - { at: "2026-03-14T12:07:00Z", value: 300 }
+      - { at: "2026-03-14T12:08:15Z", value: 100 }
+      - { at: "2026-03-14T12:08:30Z", value: 300 }
+      - { at: "2026-03-14T12:09:30Z", value: 700 }
+      - { at: "2026-03-14T12:09:45Z", value: 300 }
+  - series: payments/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 1000 }
+      - { at: "2026-03-13T11:43:45Z", value: 2000 }
+      - { at: "2026-03-13T11:44:00Z", value: 1000 }
+      - { at: "2026-03-13T11:53:15Z", value: 500 }
+      - { at: "2026-03-13T11:53:30Z", value: 1000 }
+      - { at: "2026-03-13T12:03:45Z", value: 250 }
+      - { at: "2026-03-13T12:04:00Z", value: 1000 }
+      - { at: "2026-03-13T12:06:15Z", value: 1750 }
+      - { at: "2026-03-13T12:06:30Z", value: 1000 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 450 }
+      - { at: "2026-03-14T11:41:30Z", value: 200 }
+      - { at: "2026-03-14T11:41:45Z", value: 450 }
+      - { at: "2026-03-14T11:46:15Z", value: 800 }
+      - { at: "2026-03-14T11:46:30Z", value: 450 }
+      - { at: "2026-03-14T12:01:45Z", value: 150 }
+      - { at: "2026-03-14T12:02:00Z", value: 450 }
+      - { at: "2026-03-14T12:07:15Z", value: 750 }
+      - { at: "2026-03-14T12:07:30Z", value: 450 }
+  - series: checkout/p99_latency
+    values:
+      - { at: "2026-03-13T11:30:00Z", value: 1500 }
+      - { at: "2026-03-13T11:41:45Z", value: 1000 }
+      - { at: "2026-03-13T11:42:00Z", value: 1500 }
+      - { at: "2026-03-13T11:47:15Z", value: 2250 }
+      - { at: "2026-03-13T11:47:30Z", value: 1500 }
+      - { at: "2026-03-13T11:58:45Z", value: 750 }
+      - { at: "2026-03-13T11:59:00Z", value: 1500 }
+      - { at: "2026-03-13T12:02:45Z", value: 2500 }
+      - { at: "2026-03-13T12:03:00Z", value: 1500 }
+      - { at: "2026-03-13T12:15:00Z", value: ~ }
+      - { at: "2026-03-14T11:30:00Z", value: 400 }
+      - { at: "2026-03-14T11:49:15Z", value: 850 }
+      - { at: "2026-03-14T11:49:30Z", value: 400 }
+      - { at: "2026-03-14T11:57:45Z", value: 150 }
+      - { at: "2026-03-14T11:58:00Z", value: 400 }
+      - { at: "2026-03-14T12:04:15Z", value: 900 }
+      - { at: "2026-03-14T12:04:30Z", value: 400 }
+      - { at: "2026-03-14T12:08:15Z", value: 100 }
+      - { at: "2026-03-14T12:08:30Z", value: 400 }
+
+faults:
+  - type: reverse_time
+    panel: p99_by_service
+  - type: coarse_sampling
+    step: 1m

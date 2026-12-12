@@ -1,0 +1,241 @@
+# Use with the six-services base config:
+#
+#   go run ./cmd/sredash -config configs/six-services.yaml -scenario configs/scenarios/pod-ip-reuse.yaml -static web/dist
+#
+# Screenshots (range 30m, 02:40-03:10):
+#   http://localhost:8080/?range=30m                   1. dashboard: errors/s + memory by pod (MiB left, % of limit right)
+#   http://localhost:8080/?range=30m&view=gateway      2. gateway responses by upstream pod IP
+#   http://localhost:8080/?range=30m&view=workloads    3. current pods + deployments (memory limits)
+#   http://localhost:8080/?range=30m&view=nodes        4. nodes (pod CIDRs) + runbook
+#
+# Story: a traffic burst around 03:03 spiked memory on several pods at once.
+# Only payments-7d9f8c-x2k (512Mi limit) crossed its limit while the errors
+# were happening: it degraded from ~03:01 (all 5xx came from its IP, 10.4.3.9)
+# went over its limit at 03:02 and was evicted at 03:04:10. Its replacement got 10.4.2.27; at 03:06:02 the
+# canary's second pod was given the freed 10.4.3.9.
+#
+# Memory panel (left MiB solid, right % of REQUEST dashed; limit = 2x request,
+# so OOM is at 200%). The panel query carries `offset 6m`: every line is drawn
+# 6 minutes late. x2k and j2c run off the right edge (no visible end to line
+# up with the gateway); p3d appears to cross at 03:03:30 and end at 03:04,
+# right when 10.4.3.9 goes dark (decoy). t6v/q7lm start after the edge.
+# Times below are real (unshifted); percentages below are of the limit.
+#   x2k          peak 525 MiB = 102.5% of 512Mi, line ends 03:04:10
+#   p3d          peak 530 MiB = 103.5% of 512Mi, line ends 02:58:00 (before the errors)
+#   canary a1b2  peak 700 MiB = 68.4% of 1Gi  (tallest solid line)
+#   ledger-sync  peak 850 MiB = 83.0% of 1Gi
+#   k9n          peak 490 MiB = 95.7% of 512Mi (survives; holds 10.4.3.17)
+#   m4p          peak 380 MiB = 74.2% of 512Mi
+#   j2c          peak 475 MiB = 92.8%, line ends 03:04:10 too (scaled down 6 -> 5
+#                after the burst; its IP 10.4.3.30 goes dark at the same moment)
+#   r8w 470 (91.8%), w5n 400 (78.1%)
+# Errors/s also shows smaller bumps on checkout/gateway (same burst) and catalog (02:49).
+#
+# Question: when did the failing pod's memory first exceed its limit?
+# Answer: 03:02 UTC (x2k's dashed line crosses 200% at 03:08 on the chart,
+# minus the 6m offset). x2k was evicted at 03:04:10.
+# Wrong paths:
+#   03:08 - reads the chart without undoing the offset (after 10.4.3.9 went dark)
+#   03:03:30 - p3d's plotted crossing (its line seems to end with 10.4.3.9);
+#              p3d really crossed at 02:57:30 and ended 02:58, absent from the 03:00 map
+#   j2c / k9n never cross 200%; q7lm (current owner of 10.4.3.9) is 3m58s old
+name: pod-ip-reuse
+description: Concurrent memory spikes; only one pod crossed its limit during the errors and was OOMKilled, and its IP was reused by a new canary pod.
+clock: "2026-03-14T03:10:00Z"
+range: 30m
+x_step: 1m
+x_label_step: 5m
+wave: 0
+combined_errors: true
+hide_service_rows: true
+hide_alerts: true
+panels:
+  errors_by_service:
+    annotation:
+      at: "2026-03-14T02:55:00Z"
+      box_from: "2026-03-14T02:55:00Z"
+      box_to: "2026-03-14T02:59:00Z"
+      title: "Deploy payments-canary 4.3.0-rc1"
+      text:
+        - "canary weight 10%"
+        - "by deploy-bot"
+      tags: [deploy, payments]
+
+custom_panels:
+  - id: pod_memory
+    row: payments pods
+    title: Memory working set by pod (top 10 by peak) · % of request
+    query: 'A: sum by (pod) (container_memory_working_set_bytes{namespace=~"payments.*|ledger-sync", container!=""} offset 6m)    B: A / on(pod) kube_pod_container_resource_requests{resource="memory"} * 100'
+    offset: 6m
+    unit: mib
+    right_unit: percent
+    y_max: 1000
+    y_step: 100
+    right_y_max: 250
+    right_y_step: 50
+    legend_calcs: [none]   # names only, no Last/Max values
+    lines:
+      - name: payments-7d9f8c-x2k
+        color: "#e8743b"
+        end: "2026-03-14T03:04:10Z"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 310 }
+          - { at: "2026-03-14T03:00:00Z", value: 360 }
+          - { at: "2026-03-14T03:01:00Z", value: 440 }
+          - { at: "2026-03-14T03:01:30Z", value: 495 }
+          - { at: "2026-03-14T03:02:00Z", value: 525 }   # first above 512Mi (200% of request)
+      - name: payments-7d9f8c-p3d
+        color: "#d6c23a"
+        end: "2026-03-14T02:58:00Z"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 300 }
+          - { at: "2026-03-14T02:55:00Z", value: 380 }
+          - { at: "2026-03-14T02:56:00Z", value: 450 }
+          - { at: "2026-03-14T02:57:00Z", value: 500 }
+          - { at: "2026-03-14T02:57:30Z", value: 530 }
+      - name: payments-canary-5c8d-a1b2
+        color: "#9a6cf0"
+        start: "2026-03-14T02:55:04Z"
+        points:
+          - { at: "2026-03-14T02:55:00Z", value: 260 }
+          - { at: "2026-03-14T03:03:00Z", value: 600 }
+          - { at: "2026-03-14T03:03:30Z", value: 700 }
+          - { at: "2026-03-14T03:04:00Z", value: 650 }
+          - { at: "2026-03-14T03:04:30Z", value: 300 }
+      - name: ledger-sync-84c1-hh3
+        color: "#2bb3a3"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 620 }
+          - { at: "2026-03-14T03:03:00Z", value: 780 }
+          - { at: "2026-03-14T03:03:30Z", value: 850 }
+          - { at: "2026-03-14T03:04:15Z", value: 640 }
+      - name: payments-7d9f8c-k9n
+        color: "#3d7be0"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 300 }
+          - { at: "2026-03-14T03:03:00Z", value: 420 }
+          - { at: "2026-03-14T03:03:30Z", value: 490 }
+          - { at: "2026-03-14T03:04:00Z", value: 450 }
+          - { at: "2026-03-14T03:04:30Z", value: 320 }
+      - name: payments-7d9f8c-m4p
+        color: "#7fb069"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 290 }
+          - { at: "2026-03-14T03:03:15Z", value: 380 }
+          - { at: "2026-03-14T03:04:00Z", value: 300 }
+      - name: payments-7d9f8c-j2c
+        color: "#c9a27a"
+        end: "2026-03-14T03:04:10Z"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 330 }
+          - { at: "2026-03-14T03:02:00Z", value: 400 }
+          - { at: "2026-03-14T03:03:00Z", value: 455 }
+          - { at: "2026-03-14T03:03:30Z", value: 475 }
+          - { at: "2026-03-14T03:04:00Z", value: 430 }
+      - name: payments-7d9f8c-r8w
+        color: "#e05c8a"
+        points:
+          - { at: "2026-03-14T02:20:00Z", value: 320 }
+          - { at: "2026-03-14T03:02:45Z", value: 410 }
+          - { at: "2026-03-14T03:03:30Z", value: 470 }
+          - { at: "2026-03-14T03:04:15Z", value: 340 }
+      - name: payments-7d9f8c-w5n
+        color: "#8c8c3e"
+        start: "2026-03-14T02:58:09Z"
+        points:
+          - { at: "2026-03-14T02:58:00Z", value: 180 }
+          - { at: "2026-03-14T03:00:00Z", value: 260 }
+          - { at: "2026-03-14T03:03:00Z", value: 350 }
+          - { at: "2026-03-14T03:03:45Z", value: 400 }
+          - { at: "2026-03-14T03:04:30Z", value: 290 }
+      # % of request (right axis): payments 256Mi, payments-canary and ledger-sync 512Mi
+      - { name: "x2k % req", of: payments-7d9f8c-x2k, scale: 0.390625, axis: right, dashed: true, color: "#e8743b" }
+      - { name: "p3d % req", of: payments-7d9f8c-p3d, scale: 0.390625, axis: right, dashed: true, color: "#d6c23a" }
+      - { name: "a1b2 % req", of: payments-canary-5c8d-a1b2, scale: 0.1953125, axis: right, dashed: true, color: "#9a6cf0" }
+      - { name: "hh3 % req", of: ledger-sync-84c1-hh3, scale: 0.1953125, axis: right, dashed: true, color: "#2bb3a3" }
+      - { name: "k9n % req", of: payments-7d9f8c-k9n, scale: 0.390625, axis: right, dashed: true, color: "#3d7be0" }
+      - { name: "m4p % req", of: payments-7d9f8c-m4p, scale: 0.390625, axis: right, dashed: true, color: "#7fb069" }
+      - { name: "j2c % req", of: payments-7d9f8c-j2c, scale: 0.390625, axis: right, dashed: true, color: "#c9a27a" }
+      - { name: "r8w % req", of: payments-7d9f8c-r8w, scale: 0.390625, axis: right, dashed: true, color: "#e05c8a" }
+      - { name: "w5n % req", of: payments-7d9f8c-w5n, scale: 0.390625, axis: right, dashed: true, color: "#8c8c3e" }
+
+points:
+  - series: payments/error_rate
+    values:
+      - { at: "2026-03-14T03:01:00Z", value: 20 }
+      - { at: "2026-03-14T03:04:00Z", value: ~ }
+  # Smaller 5xx bumps on other services during the same burst (not payments upstream).
+  - series: checkout/error_rate
+    values:
+      - { at: "2026-03-14T03:02:30Z", value: 4 }
+      - { at: "2026-03-14T03:04:30Z", value: ~ }
+  - series: gateway/error_rate
+    values:
+      - { at: "2026-03-14T03:01:30Z", value: 1 }
+      - { at: "2026-03-14T03:04:00Z", value: ~ }
+  - series: catalog/error_rate
+    values:
+      - { at: "2026-03-14T02:49:00Z", value: 6 }
+      - { at: "2026-03-14T02:51:00Z", value: ~ }
+
+k8s:
+  namespace: payments
+  gateway:
+    title: "payments upstream · POST /v1/charge · responses by upstream IP"
+    rows:
+      - ip: 10.4.1.22
+        active: [{ from: "2026-03-14T02:55:04Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.1.31
+        active: [{ from: "2026-03-14T02:40:00Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.1.40
+        active: [{ from: "2026-03-14T02:58:09Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.2.14
+        active: [{ from: "2026-03-14T02:40:00Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.2.27
+        active: [{ from: "2026-03-14T03:04:18Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.3.9
+        active:
+          - { from: "2026-03-14T02:40:00Z", to: "2026-03-14T03:04:10Z" }
+          - { from: "2026-03-14T03:06:02Z", to: "2026-03-14T03:10:00Z" }
+        errors: [{ from: "2026-03-14T03:01:00Z", to: "2026-03-14T03:03:50Z" }]
+      - ip: 10.4.3.12
+        active: [{ from: "2026-03-14T02:40:00Z", to: "2026-03-14T02:58:00Z" }]
+      - ip: 10.4.3.17
+        active: [{ from: "2026-03-14T02:40:00Z", to: "2026-03-14T03:10:00Z" }]
+      - ip: 10.4.3.30
+        active: [{ from: "2026-03-14T02:40:00Z", to: "2026-03-14T03:04:10Z" }]
+  pods:
+    - { name: payments-7d9f8c-m4p, deployment: payments, image: "payments:4.2.0", ip: 10.4.2.14, node: node-2, start: "2026-03-14T01:18:15Z" }
+    - { name: payments-7d9f8c-r8w, deployment: payments, image: "payments:4.2.0", ip: 10.4.1.31, node: node-1, start: "2026-03-14T01:18:20Z" }
+    - { name: payments-7d9f8c-k9n, deployment: payments, image: "payments:4.2.0", ip: 10.4.3.17, node: node-3, start: "2026-03-14T01:18:18Z" }
+    - { name: payments-7d9f8c-x2k, deployment: payments, image: "payments:4.2.0", ip: 10.4.3.9, node: node-3, start: "2026-03-14T01:18:12Z", end: "2026-03-14T03:04:10Z", reason: Evicted }
+    - { name: payments-7d9f8c-j2c, deployment: payments, image: "payments:4.2.0", ip: 10.4.3.30, node: node-3, start: "2026-03-14T01:18:16Z", end: "2026-03-14T03:04:10Z", reason: ScaledDown }
+    - { name: payments-7d9f8c-p3d, deployment: payments, image: "payments:4.2.0", ip: 10.4.3.12, node: node-3, start: "2026-03-14T01:18:14Z", end: "2026-03-14T02:58:00Z", reason: OOMKilled }
+    - { name: payments-7d9f8c-w5n, deployment: payments, image: "payments:4.2.0", ip: 10.4.1.40, node: node-1, start: "2026-03-14T02:58:09Z" }
+    - { name: payments-7d9f8c-t6v, deployment: payments, image: "payments:4.2.0", ip: 10.4.2.27, node: node-2, start: "2026-03-14T03:04:18Z" }
+    - { name: payments-canary-5c8d-a1b2, deployment: payments-canary, image: "payments:4.3.0-rc1", ip: 10.4.1.22, node: node-1, start: "2026-03-14T02:55:04Z" }
+    - { name: payments-canary-5c8d-q7lm, deployment: payments-canary, image: "payments:4.3.0-rc1", ip: 10.4.3.9, node: node-3, start: "2026-03-14T03:06:02Z" }
+    - { name: ledger-sync-84c1-hh3, deployment: ledger-sync, image: "ledger-sync:1.9.4", ip: 10.4.3.21, node: node-3, start: "2026-03-13T23:32:40Z" }
+  deployments:
+    - { name: payments, ready: 5/5, image: "payments:4.2.0", memory_request: 256Mi, memory_limit: 512Mi }
+    - { name: payments-canary, ready: 2/2, image: "payments:4.3.0-rc1", memory_request: 512Mi, memory_limit: 1Gi }
+    - { name: ledger-sync, ready: 1/1, image: "ledger-sync:1.9.4", memory_request: 512Mi, memory_limit: 1Gi }
+  nodes:
+    - { name: node-1, status: Ready, pod_cidr: 10.4.1.0/24, zone: us-east-1a }
+    - { name: node-2, status: Ready, pod_cidr: 10.4.2.0/24, zone: us-east-1b }
+    - { name: node-3, status: Ready, pod_cidr: 10.4.3.0/24, zone: us-east-1c }
+  topology:
+    title: payments · request path · POST /v1/charge
+    at: "2026-03-14T03:00:00Z"
+    edges:
+      - { from: client, to: edge-gateway }
+      - { from: edge-gateway, to: payments-canary, label: "10%" }
+      - { from: edge-gateway, to: payments, label: "90%" }
+      - { from: payments, to: ledger-sync, label: "gRPC · async" }
+  runbook:
+    title: payments · failure notes
+    path: [client, "edge-gateway (access log: upstream IP)", payments Service, payments pod endpoints]
+    notes:
+      - The gateway access log records the upstream pod IP that served each request, not the pod name.
+      - A pod whose memory working set exceeds its limit is terminated (OOMKilled or evicted); the Deployment schedules a replacement pod, which gets a new IP.
+      - Memory requests and limits are set per Deployment (see Workloads).
